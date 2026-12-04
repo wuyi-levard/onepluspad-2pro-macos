@@ -228,3 +228,8 @@ run = "python3 tests/installer/test_transport.py"
 name = "select-compose"
 paths = ["tests/select/", "boot/select/compose-coexist", "tools/build-support/avbtool.py", "tools/erhai-memory.py"]
 run = "python3 tests/select/test_compose.py"
+
+[[test]]
+name = "apple-sdk"
+paths = ["tests/tools/test_apple_sdk.py", "tools/apple-sdk"]
+run = "python3 tests/tools/test_apple_sdk.py"
