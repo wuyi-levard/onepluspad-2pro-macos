@@ -526,6 +526,17 @@ def thermal_driver():
     compile_driver('PianoThermal', [thermal / 'PianoThermal.cpp'], [INCLUDE], descriptor=thermal / 'PianoThermal.json')
 
 
+def software_aes():
+    with stage_dir('crypto') as stage:
+        archive = stage / 'crypto.tar'
+        run('git', '-C', NATIVE, 'archive', '--output', archive, 'HEAD', 'package/SoftwareAES')
+        with tarfile.open(archive) as files:
+            files.extractall(stage, filter='data')
+        run('patch', '--batch', '--forward', '--fuzz=0', '-p1', '-d', stage,
+            '-i', DRIVERS / 'common/crypto/fairplay-local-keys.patch')
+        compile_driver('SoftwareAES', [stage / 'package/SoftwareAES/NativeAES.cpp'])
+
+
 def storage_group(persistent=False):
     platform_standin()
     storage_driver(persistent=persistent)
@@ -533,7 +544,7 @@ def storage_group(persistent=False):
                    [INCLUDE, WORK / 'out/x12377/xnu-m/osfmk'], ['U:TARGET_OS_OSX', 'TARGET_OS_OSX=1'])
     # drivers/common, like the storage drivers: the same stamp (tools/build storage_version) covers it.
     null_ethernet()
-    compile_driver('SoftwareAES', [PACKAGE / 'SoftwareAES/NativeAES.cpp'])
+    software_aes()
     run(sys.executable, DRIVERS / 'common/boot-mailbox/compile.py')
 
 

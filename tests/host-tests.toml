@@ -86,6 +86,23 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-
 '''
 
 [[test]]
+name = "crypto-software-aes"
+paths = ["drivers/common/crypto/", "pins/kernel.lock.toml"]
+needs = ["BUILD"]
+run = '''
+c=$(python3 -c 'import tomllib; print([o["commit"] for o in tomllib.load(open("pins/kernel.lock.toml", "rb"))["origin"] if o["name"] == "native"][0])')
+git -C "$BUILD/driver-inputs/native" archive "$c" package/SoftwareAES | tar -x -C "$OUT"
+patch -s --batch --forward --fuzz=0 -p1 -d "$OUT" -i "$PWD/drivers/common/crypto/fairplay-local-keys.patch"
+sed -i '/^#pragma clang diagnostic/d' "$OUT/package/SoftwareAES/NativeAES.cpp"
+mkdir -p "$OUT/host/IOKit" "$OUT/host/libkern/crypto" "$OUT/host/corecrypto" "$OUT/host/kern"
+for h in IOKit/IOService.h IOKit/IOMemoryDescriptor.h IOKit/IOLib.h IOKit/IOBufferMemoryDescriptor.h IOKit/IODeviceTreeSupport.h libkern/crypto/aes.h libkern/crypto/crypto_internal.h libkern/crypto/sha2.h corecrypto/cc.h kern/task.h; do
+  echo '#include "SoftwareAesHostFixture.h"' > "$OUT/host/$h"
+done
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$OUT/host" -I"$OUT/package/SoftwareAES" -Idrivers/common/crypto/tests drivers/common/crypto/tests/software_aes.cpp -lcrypto -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
 name = "bluetooth-hci-shim"
 paths = ["drivers/soc/bluetooth/"]
 run = "c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/bluetooth drivers/soc/bluetooth/tests/hci_shim.cpp -o $OUT/t && $OUT/t"
