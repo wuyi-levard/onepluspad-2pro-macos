@@ -86,6 +86,31 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-
 '''
 
 [[test]]
+name = "platform-fairplay-identity"
+paths = ["drivers/common/platform/FairPlayIdentity.h", "drivers/common/platform/FairPlayIdentity.cpp", "drivers/common/platform/tests/fairplay_identity.cpp", "drivers/common/platform/tests/FairPlayIdentityHostFixture.h"]
+run = '''
+mkdir -p "$OUT/host/IOKit" "$OUT/host/libkern/c++" "$OUT/host/libkern/crypto"
+for h in IOKit/IODeviceTreeSupport.h IOKit/IORegistryEntry.h libkern/c++/OSData.h libkern/crypto/sha2.h; do
+  echo '#include "FairPlayIdentityHostFixture.h"' > "$OUT/host/$h"
+done
+cat > "$OUT/host/FairPlayProductId.h" << 'EOF'
+#pragma once
+#include <stdint.h>
+static constexpr uint8_t kFairPlayProductId[20] = {
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
+    0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23,
+};
+EOF
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$OUT/host" -Idrivers/common/platform/tests drivers/common/platform/tests/fairplay_identity.cpp -lcrypto -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "platform-product-id-header"
+paths = ["drivers/common/platform/product-id-header.py", "drivers/common/platform/tests/test_product_id_header.py"]
+run = "python3 drivers/common/platform/tests/test_product_id_header.py"
+
+[[test]]
 name = "bluetooth-hci-shim"
 paths = ["drivers/soc/bluetooth/"]
 run = "c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/bluetooth drivers/soc/bluetooth/tests/hci_shim.cpp -o $OUT/t && $OUT/t"

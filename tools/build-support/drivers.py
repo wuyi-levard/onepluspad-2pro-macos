@@ -187,6 +187,19 @@ def display_abi():
     header.write_text(''.join(updated))
 
 
+def fairplay_product_id():
+    lzfse_bin = INPUTS / 'lzfse/build/bin/lzfse'
+    if not lzfse_bin.is_file():
+        run('make', '-C', INPUTS / 'lzfse', '-j' + os.environ.get('JOBS', '8'))
+    apple = tomllib.loads((PROJECT / 'pins/apple.lock.toml').read_text())
+    build = PIN['desktop_collection']['build']
+    dtree = next(m for m in apple['member'] if m['source'] == build and m['component'] == 'DeviceTree')
+    product_header = INCLUDE / 'FairPlayProductId.h'
+    product_header.unlink(missing_ok=True)
+    run('python3', DRIVERS / 'common/platform/product-id-header.py',
+        INPUTS / 'apple' / dtree['source'] / dtree['file'], product_header, '--lzfse', lzfse_bin)
+
+
 def graphics():
     policy = tomllib.loads((PROJECT / 'boards/erhai/board.toml').read_text())['gpu']
     (INCLUDE / 'ErhaiGpuPolicy.h').write_text(
@@ -379,7 +392,8 @@ def platform_standin():
                    PACKAGE / 'PianoUsbHostStandIn/PianoUsbHostStandIn.cpp',
                    DRIVERS / 'common/smmu/Sm8750SmmuLock.cpp',
                    DRIVERS / 'common/platform/SepManagerStandIn.cpp',
-                   DRIVERS / 'common/platform/KeyStoreStandIn.cpp'])
+                   DRIVERS / 'common/platform/KeyStoreStandIn.cpp',
+                   DRIVERS / 'common/platform/FairPlayIdentity.cpp'], [INCLUDE])
     # AppleCredentialManager's library for the Secure Enclave this SoC lacks (SepManagerStandIn.cpp),
     # and the system-keybag-only AppleKeyStore service needed for bluetoothd link-key persistence.
     descriptor = OUTPUT / 'ARMPlatformStandIn.json'
@@ -577,5 +591,8 @@ if __name__ == '__main__':
     elif sys.argv[1:] == ['--prepare-only']:
         sdk_headers()
         display_abi()
+    elif sys.argv[1:] == ['--fairplay-product-id']:
+        stage_common_headers()
+        fairplay_product_id()
     else:
-        sys.exit('Usage: drivers.py --prepare-only | --groups GROUP[,GROUP...]')
+        sys.exit('Usage: drivers.py --prepare-only | --fairplay-product-id | --groups GROUP[,GROUP...]')

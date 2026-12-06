@@ -116,7 +116,9 @@ def apple_members(output, inputs, pin):
     for reference in (pin['display_reference'], pin['desktop_collection']):
         wanted.append((reference['build'], reference['member'], output / 'driver-inputs/apple', False))
     for member in lock['member']:
-        if member['source'] == version and member['component'] in components:
+        if member['source'] == version and member['component'] == 'DeviceTree':
+            wanted.append((version, member['file'], output / 'driver-inputs/apple', False))
+        elif member['source'] == version and member['component'] in components:
             wanted.append((version, member.get('plain', member['file']), output / 'desktop/volumes/apple',
                            'plain' in member))
     return [(name, aea) for build, name, cache, aea in wanted

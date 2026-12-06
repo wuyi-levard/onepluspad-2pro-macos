@@ -265,11 +265,60 @@ def ensure_rcodesign(output, inputs):
     return tool
 
 
+def _desktop_devicetree_member():
+    apple = tomllib.loads((REPO / 'pins/apple.lock.toml').read_text())
+    build = PIN['desktop_collection']['build']
+    return next(m for m in apple['member'] if m['source'] == build and m['component'] == 'DeviceTree')
+
+
+def fairplay_product_id_version():
+    dtree = _desktop_devicetree_member()
+    state = hashlib.sha256(f"{dtree['source']}\0{dtree['file']}\0{dtree['sha256']}\0".encode())
+    state.update((REPO / 'drivers/common/platform/product-id-header.py').read_bytes())
+    return state.hexdigest()
+
+
+def ensure_fairplay_product_id(output, inputs):
+    directory = output / 'driver-inputs'
+    directory.mkdir(exist_ok=True)
+    header = output / 'native-kexts/include/FairPlayProductId.h'
+    stamp = directory / '.fairplay-product-id.sha256'
+    key = fairplay_product_id_version()
+    if stamp.is_file() and stamp.read_text() == key and header.is_file():
+        return
+    pc = product_cache_tools()
+    cache_root = pc['resolve'](inputs)
+    mapping = [('FairPlayProductId.h', header)]
+    if pc['restore_tree'](cache_root, 'fairplay-product-id', key, mapping, private=True) is not None:
+        stamp.write_text(key)
+        return
+    dtree = _desktop_devicetree_member()
+    relative = Path(dtree['source']) / dtree['file']
+    local = inputs / 'apple' / relative
+    target = directory / 'apple' / relative
+    if local.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not (target.is_file() and digest(target) == dtree['sha256']):
+            shutil.copyfile(local, target)
+    else:
+        run(sys.executable, REPO / 'tools/fetch-inputs.py', 'fetch', '--cache', directory / 'apple',
+            '--source', dtree['source'], '--only', dtree['file'])
+    if digest(target) != dtree['sha256']:
+        sys.exit(f'Wrong {dtree["file"]} digest. Supply the pinned input at {local}')
+    checkout('builder', PIN['builder'], inputs, output / 'builder')
+    sources = json.loads((output / 'builder/configs/sources.lock.json').read_text())
+    checkout('lzfse', sources['sources']['lzfse'], inputs, directory / 'lzfse')
+    in_container(output, inputs, PIN['container']['image'], 'drivers.py', '--fairplay-product-id')
+    stamp.write_text(key)
+    pc['store_tree'](cache_root, 'fairplay-product-id', key, mapping, private=True)
+
+
 def ensure_driver_compile_env(output, inputs):
     ensure_kernel_sdk(output, inputs)
     ensure_mac_sdk(output, inputs)
     ensure_native_checkout(output, inputs)
     ensure_display_abi(output, inputs, need_header=True)
+    ensure_fairplay_product_id(output, inputs)
 
 
 def ensure_collection_env(output, inputs):
@@ -280,6 +329,7 @@ def ensure_collection_env(output, inputs):
 def storage_version():
     # Storage and common drivers share headers and kext compiler inputs.
     state = hashlib.sha256(audio_tools()['compiler_inputs']())
+    state.update(fairplay_product_id_version().encode() + b'\0')
     files = [REPO / 'pins/keystore.lock.toml', REPO / 'boot/stage0/handoff.h']
     for folder in ('drivers/common', 'drivers/soc/ufs'):
         files += sorted(f for f in (REPO / folder).rglob('*')

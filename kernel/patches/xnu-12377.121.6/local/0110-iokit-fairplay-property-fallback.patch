@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wuyi-levard <1681252+wuyi-levard@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 20:30:00 +0800
+Subject: [PATCH] iokit: allow FairPlayIOKit-only fallback on device-tree property miss
+
+FairPlayIOKit::_getDeviceProperty looks up serial-number on the root
+IOPlatformExpertDevice, /chosen/unique-device-id, and /product/product-id
+by name via IORegistryEntry::getProperty(const char *). Exposing
+product-id in the public device tree makes MobileGestalt report an XDR
+panel and crashes Photos on extended-range pixel formats, while exposing
+serial-number globally publishes a synthetic serial to userland.
+
+Provide a single atomic fallback registration hook
+virt_set_fairplay_property_fallback() in IORegistryEntry.cpp. Only on a
+miss matching the exact (node, key) pair, with preemption enabled and the
+caller resolved to com.apple.driver.FairPlayIOKit via
+OSKextGetLoadedKextSummaryForAddress(), invoke the registered callback
+with the classified property kind (avoiding duplicated key whitelists).
+
+Co-Authored-By: Gemini 4 Neon <noreply@google.com>
+
+diff --git a/iokit/Kernel/IORegistryEntry.cpp b/iokit/Kernel/IORegistryEntry.cpp
+--- a/iokit/Kernel/IORegistryEntry.cpp
++++ b/iokit/Kernel/IORegistryEntry.cpp
+@@ -40,6 +40,64 @@
+ #include <machine/atomic.h>
+ 
+ #include "IOKitKernelInternal.h"
++#include <IOKit/IODeviceTreeSupport.h>
++#include <IOKit/IOPlatformExpert.h>
++#include <libkern/OSKextLibPrivate.h>
++#include <ptrauth.h>
++
++/* Fallback kinds passed to the FairPlayIOKit-only provider registered by ARMPlatformStandIn. */
++enum {
++	VIRT_FP_PROP_SERIAL = 1,
++	VIRT_FP_PROP_UNIQUE_DEVICE_ID = 2,
++	VIRT_FP_PROP_PRODUCT_ID = 3,
++};
++
++typedef OSObject *(*virt_fairplay_property_fallback_t)(unsigned kind);
++static virt_fairplay_property_fallback_t virt_fairplay_property_fallback;
++
++extern "C" __attribute__((used)) void
++virt_set_fairplay_property_fallback(virt_fairplay_property_fallback_t hook)
++{
++	os_atomic_store(&virt_fairplay_property_fallback, hook, release);
++}
++
++static unsigned
++virt_fairplay_property_kind(const IORegistryEntry *entry, const char *key)
++{
++	if (strcmp(key, "serial-number") == 0) {
++		return OSDynamicCast(IOPlatformExpertDevice, entry) != NULL ? VIRT_FP_PROP_SERIAL : 0;
++	}
++	if (strcmp(key, "unique-device-id") == 0) {
++		const char *name = entry->getName(gIODTPlane);
++		return (name != NULL && strcmp(name, "chosen") == 0) ? VIRT_FP_PROP_UNIQUE_DEVICE_ID : 0;
++	}
++	if (strcmp(key, "product-id") == 0) {
++		const char *name = entry->getName(gIODTPlane);
++		return (name != NULL && strcmp(name, "product") == 0) ? VIRT_FP_PROP_PRODUCT_ID : 0;
++	}
++	return 0;
++}
++
++static OSObject *__attribute__((noinline))
++virt_fairplay_property_lookup(const IORegistryEntry *entry, const char *key, const void *caller)
++{
++	virt_fairplay_property_fallback_t hook = os_atomic_load(&virt_fairplay_property_fallback, acquire);
++	if (!hook || !preemption_enabled()) {
++		return NULL;
++	}
++	unsigned kind = virt_fairplay_property_kind(entry, key);
++	if (kind == 0) {
++		return NULL;
++	}
++	OSKextLoadedKextSummary summary;
++	if (OSKextGetLoadedKextSummaryForAddress(caller, &summary) != KERN_SUCCESS) {
++		return NULL;
++	}
++	if (strcmp(summary.name, "com.apple.driver.FairPlayIOKit") != 0) {
++		return NULL;
++	}
++	return hook(kind);
++}
+ 
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+ 
+@@ -839,6 +897,10 @@
+ 	OSObject * obj = getProperty( tmpKey );
+ 
+ 	tmpKey->release();
++	if (!obj && aKey) {
++		const void * caller = ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address);
++		obj = virt_fairplay_property_lookup(this, aKey, caller);
++	}
+ 	return obj;
+ }
+ 
