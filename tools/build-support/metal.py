@@ -73,7 +73,8 @@ def main():
                        (METAL, 'metal-display-hold'),
                        (METAL, 'metal-oop-compiler-xpc'),
                        (METAL, 'metal-app-compat'),
-                       (METAL, 'metal-failed-cb-frontend')):
+                       (METAL, 'metal-failed-cb-frontend'),
+                       (METAL, 'metal-surface-import-cache')):
         run('patch', '--batch', '--fuzz=0', '-p1', '-d', base, '-i', PROJECT / f'userland/metal/patches/{name}.patch')
     units = [('plugin', BUILDER / 'overlay/metal/NativeAdrenoMetalPlugin.mm'),
              ('frontend', METAL / 'NativeBridgeMetalFrontend.mm'),

@@ -1113,6 +1113,16 @@ c++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanit
 "$OUT/t"
 '''
 
+[[test]]
+name = "metal-surface-import-cache"
+paths = ["userland/metal/patches/metal-surface-import-cache.patch", "tests/metal/test_surface_import_cache.cpp", "tools/build-support/metal.py"]
+run = '''
+git init -q "$OUT/metal"
+git -C "$OUT/metal" apply --include=SurfaceImportCache.h "$PWD/userland/metal/patches/metal-surface-import-cache.patch"
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$OUT/metal" tests/metal/test_surface_import_cache.cpp -o "$OUT/t"
+"$OUT/t"
+'''
+
 # Without -Werror: the upstream PianoVideo headers and tests it includes do not build warning-free with GCC.
 [[test]]
 name = "video-zerocopy"
