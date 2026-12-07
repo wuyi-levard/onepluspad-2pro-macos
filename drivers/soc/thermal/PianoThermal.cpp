@@ -39,6 +39,12 @@ namespace {
 // while the 100 ms poll loop computes per-domain thermal/cap ceilings and publishes stats.
 // 0 restores the boot level, 1 fixes the requested kHz, 2 follows schedutil event-driven demand (Governor.h).
 constexpr unsigned kThermalPeriodMs = 100;
+// Pre-existing 1 s XO/connector ADC poll and 60 s log cadence (5ebdf75, 01c9e00).
+constexpr uint64_t kXoPollTicks = 1000 / kThermalPeriodMs, kLogPollTicks = 60000 / kThermalPeriodMs;
+constexpr bool shouldPollXo(uint64_t tickNum) { return (tickNum % kXoPollTicks) == 0; }
+constexpr bool shouldLog(uint64_t tickNum) { return (tickNum % kLogPollTicks) == 0; }
+static_assert(shouldPollXo(0) && shouldLog(0) && shouldPollXo(kLogPollTicks) && shouldLog(kLogPollTicks),
+              "periodic log ticks must coincide with XO ADC poll ticks");
 int cpuMode = 2, fixed0 = 0, fixed1 = 0, cap0 = 0, cap1 = 0, allClusters = 1;
 int config SYSCTL_HANDLER_ARGS;
 SYSCTL_NODE_MANUAL(_kern, OID_AUTO, erhai_cpu, CTLFLAG_RW, 0, "CPU frequency policy");
@@ -607,8 +613,8 @@ void PianoThermal::scaleCpu(unsigned d, unsigned thermalCeilingLevel, unsigned p
 
 void PianoThermal::poll() {
     const uint64_t tickNum = polls++;
-    const bool doXo = adcReady && (tickNum % 10) == 1;
-    const bool doLog = (tickNum % 600) == 0;
+    const bool doXo = adcReady && shouldPollXo(tickNum);
+    const bool doLog = shouldLog(tickNum);
     applyClassPolicy();
     bool critical = false;
     for (unsigned c = 0; c < 4; ++c) {
