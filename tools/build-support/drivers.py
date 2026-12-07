@@ -209,6 +209,7 @@ def graphics():
                      'rscc-dump',
                      'sleep-drop-display-floor',
                      'slumber-zero-vote',
+                     'paged-alias-index',
                      ):
             run('patch', '--batch', '--forward', '--fuzz=0', '-p1', '-d', stage,
                 '-i', PROJECT / 'drivers/soc/gpu' / (name + '.patch'))
