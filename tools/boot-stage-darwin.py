@@ -46,6 +46,17 @@ def render_boot_board_header(board_cfg):
         f"#define {name:<30} {value:#x}{suffix}\n" for name, value, suffix in values)
 
 
+def render_menu_board_header(board_cfg):
+    """UniXNULib-only board constants (kept out of ErhaiBootBoard.h so erhai-esp.fd stays bit-identical)."""
+    validator = runpy.run_path(str(Path(__file__).with_name("boot-hook.py")))["validate_sdam_lang_offset"]
+    lang_off = validator(board_cfg)
+    return (
+        "/* SPDX-License-Identifier: BSD-2-Clause-Patent */\n"
+        "#pragma once\n"
+        f"#define {'ERHAI_SDAM_LANG_OFFSET':<30} {lang_off:#x}U\n"
+    )
+
+
 def check_mailbox_mapping(memory_map_c, base):
     """Stage 0 writes the mailbox with the MMU off; the firmware must map it uncached to see those writes."""
     if not base:
@@ -138,6 +149,7 @@ def main():
     if not unixnu_lib.is_dir():
         raise ValueError("Expected staged package/UniXNUPkg/Library/UniXNULib (pass --unixnu to fw-prepare-diagnostic.py)")
     (unixnu_lib / "ErhaiBootBoard.h").write_text(board_header)
+    (unixnu_lib / "ErhaiMenuBoard.h").write_text(render_menu_board_header(board_cfg))
     shutil.copyfile(repo / "boot/stage0/handoff.h", unixnu_lib / "stage0_handoff.h")
     shutil.copyfile(repo / "boot/darwin/Handoff.h", unixnu_lib / "Handoff.h")
     shutil.copyfile(bm_src / "BootHandoff.h", unixnu_lib / "BootHandoff.h")
@@ -145,6 +157,8 @@ def main():
     shutil.copyfile(bm_src / "ErhaiBootTerminal.h", unixnu_lib / "ErhaiBootTerminal.h")
     shutil.copyfile(bm_src / "LinuxFdtTransplant.h", unixnu_lib / "LinuxFdtTransplant.h")
     shutil.copyfile(bm_src / "ErhaiBootBridge.c", unixnu_lib / "ErhaiBootBridge.c")
+    for name in ("PickerIcons.h", "PickerFont.h", "PickerI18n.h", "PickerLang.h", "UiPicker.c"):
+        shutil.copyfile(bm_src / name, unixnu_lib / name)
     shutil.copyfile(repo / "firmware/diagnostic/Checkpoint.h", unixnu_lib / "Checkpoint.h")
 
     rt_dir = board / "RtPropertiesLib"

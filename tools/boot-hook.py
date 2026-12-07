@@ -100,6 +100,49 @@ def encode_bootarg_tokens(tokens, field_name):
     return joined.ljust(STAGE0_BOOTARG_CAP, b'\0')
 
 
+def validate_sdam_2byte(raw, name, off, board_path='<board.toml>', extra=()):
+    """Validate a 2-byte PMIC SDAM2 offset against reserved cells and all other board SDAM2 allocations."""
+    need(isinstance(off, int) and not isinstance(off, bool) and 0x45 <= off <= 0x7E,
+         f'{board_path}: {name} {off!r} must lie inside 0x45..0x7e for 2 bytes')
+    end = off + 1
+    need(not any(b in SDAM_RESERVED for b in range(off, off + 2)),
+         f'{board_path}: {name} {off:#x}..{end:#x} overlaps reserved SDAM bytes')
+    boot = raw.get('boot', {})
+    stage0 = boot.get('stage0', {})
+    ranges = []
+    sdam_offset = stage0.get('sdam_offset')
+    if sdam_offset is not None:
+        ranges.append(('boot mailbox', sdam_offset, 8))
+    poll_off = raw.get('sleep', {}).get('sdam_poll_offset')
+    if poll_off is not None:
+        ranges.append(('sleep forensics', poll_off, 8))
+    rtc_off = raw.get('rtc', {}).get('sdam_offset')
+    if rtc_off is not None:
+        ranges.append(('RTC offset', rtc_off, 4))
+    reboot_off = boot.get('menu', {}).get('reboot_reason_offset')
+    if reboot_off is not None:
+        ranges.append(('reboot_reason', reboot_off, 1))
+    ranges.extend(extra)
+    for label, base, length in ranges:
+        need(not (off < base + length and base < off + 2),
+             f'{board_path}: {name} {off:#x}..{end:#x} overlaps {label} '
+             + (f'{base:#x}' if length == 1 else f'{base:#x}..{base + length - 1:#x}'))
+
+
+def validate_sdam_lang_offset(raw, board_path='<board.toml>'):
+    """Validate optional [boot.menu].sdam_lang_offset; returns 0 when omitted, or the validated offset."""
+    menu = raw.get('boot', {}).get('menu', {})
+    if 'sdam_lang_offset' not in menu:
+        return 0
+    lang_off = menu['sdam_lang_offset']
+    extra = []
+    stage_off = raw.get('boot', {}).get('stage0', {}).get('sdam_stage_offset')
+    if stage_off is not None:
+        extra.append(('sdam_stage_offset', stage_off, 2))
+    validate_sdam_2byte(raw, 'sdam_lang_offset', lang_off, board_path=board_path, extra=extra)
+    return lang_off
+
+
 def load_board_config(board_path, gop_path=None):
     raw = tomllib.loads(Path(board_path).read_text(encoding='utf-8'))
     boot = raw.get('boot', {})
@@ -152,25 +195,8 @@ def load_board_config(board_path, gop_path=None):
     need(not any(b in SDAM_RESERVED for b in range(sdam_offset, sdam_offset + 8)),
          f'{board_path}: sdam_offset {sdam_offset:#x}..{sdam_offset + 7:#x} overlaps reserved SDAM bytes')
     sdam_stage_offset = pick('sdam_stage_offset')
-    need(isinstance(sdam_stage_offset, int) and not isinstance(sdam_stage_offset, bool) and 0x45 <= sdam_stage_offset <= 0x7E,
-         f'{board_path}: sdam_stage_offset {sdam_stage_offset!r} must lie inside 0x45..0x7e for 2 bytes')
-    stage_end = sdam_stage_offset + 1
-    need(not any(b in SDAM_RESERVED for b in range(sdam_stage_offset, sdam_stage_offset + 2)),
-         f'{board_path}: sdam_stage_offset {sdam_stage_offset:#x}..{stage_end:#x} overlaps reserved SDAM bytes')
-    need(not (sdam_stage_offset < sdam_offset + 8 and sdam_offset < sdam_stage_offset + 2),
-         f'{board_path}: sdam_stage_offset {sdam_stage_offset:#x}..{stage_end:#x} overlaps boot mailbox {sdam_offset:#x}..{sdam_offset + 7:#x}')
-    poll_off = raw.get('sleep', {}).get('sdam_poll_offset')
-    if poll_off is not None:
-        need(not (sdam_stage_offset < poll_off + 8 and poll_off < sdam_stage_offset + 2),
-             f'{board_path}: sdam_stage_offset {sdam_stage_offset:#x}..{stage_end:#x} overlaps sleep forensics {poll_off:#x}..{poll_off + 7:#x}')
-    rtc_off = raw.get('rtc', {}).get('sdam_offset')
-    if rtc_off is not None:
-        need(not (sdam_stage_offset < rtc_off + 4 and rtc_off < sdam_stage_offset + 2),
-             f'{board_path}: sdam_stage_offset {sdam_stage_offset:#x}..{stage_end:#x} overlaps RTC offset {rtc_off:#x}..{rtc_off + 3:#x}')
-    reboot_off = boot.get('menu', {}).get('reboot_reason_offset')
-    if reboot_off is not None:
-        need(not (sdam_stage_offset <= reboot_off < sdam_stage_offset + 2),
-             f'{board_path}: sdam_stage_offset {sdam_stage_offset:#x}..{stage_end:#x} overlaps reboot_reason {reboot_off:#x}')
+    validate_sdam_2byte(raw, 'sdam_stage_offset', sdam_stage_offset, board_path=board_path)
+    validate_sdam_lang_offset(raw, board_path=board_path)
     sdam_of_suffix = pick('sdam_of_suffix')
     need(isinstance(sdam_of_suffix, str) and sdam_of_suffix and not sdam_of_suffix.startswith('/')
          and not any(c.isspace() for c in sdam_of_suffix),

@@ -91,7 +91,7 @@ index 4b1e737..65ec1d9 100644
      FreePool (Initrd);
    }
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Config.c b/package/UniXNUPkg/Library/UniXNULib/Config.c
-index 59db487..f776d34 100644
+index 59db487..a7a115a 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Config.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Config.c
 @@ -20,6 +20,9 @@
@@ -221,6 +221,27 @@ index 59db487..f776d34 100644
    for (Index = 0; Index < Count; Index++) {
      if (!UniXNUFileExists (Handles[Index], UNIXNU_FALLBACK_LOADER)) {
        continue;
+@@ -1419,14 +1464,16 @@ ApplyRoot (
+     Config->Console = UniXNUConsoleAuto;
+   }
+ 
+-  Theme = TomlGetString (Ui, "theme", "default");
+-  if (AsciiStriCmp (Theme, "default") == 0) {
++  Theme = TomlGetString (Ui, "theme", "picker");
++  if (AsciiStriCmp (Theme, "picker") == 0) {
++    Config->Theme = UniXNUThemePicker;
++  } else if (AsciiStriCmp (Theme, "default") == 0) {
+     Config->Theme = UniXNUThemeDefault;
+   } else if (AsciiStriCmp (Theme, "oc-like") == 0) {
+     Config->Theme = UniXNUThemeOcLike;
+   } else {
+-    Config->Theme = UniXNUThemeDefault;
+-    ConfigError (Config, "[ui] theme '%a' is not default or oc-like", Theme);
++    Config->Theme = UniXNUThemePicker;
++    ConfigError (Config, "[ui] theme '%a' is not picker, default or oc-like", Theme);
+   }
+ 
+   List = TomlGet (Root, "driver");
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Inject.c b/package/UniXNUPkg/Library/UniXNULib/Inject.c
 index 08f07b8..b56b407 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Inject.c
@@ -237,7 +258,7 @@ index 08f07b8..b56b407 100644
      //
      // Global (config + kits) first, then the entry's own, /chosen last.
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Internal.h b/package/UniXNUPkg/Library/UniXNULib/Internal.h
-index e3a1220..c7ae418 100644
+index e3a1220..aeacfb3 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Internal.h
 +++ b/package/UniXNUPkg/Library/UniXNULib/Internal.h
 @@ -203,7 +203,9 @@ typedef enum {
@@ -259,7 +280,24 @@ index e3a1220..c7ae418 100644
    CHAR16           *Confirm;    ///< NULL, or the question shown before this entry boots (it never boots by countdown).
    CHAR16           **ConfirmTitles;  ///< Optional choices offered with the question; each adds ConfirmArgs[i] to Args.
    CHAR16           **ConfirmArgs;
-@@ -314,6 +317,92 @@ UniXNUConfigLoad (
+@@ -248,12 +251,13 @@ typedef enum {
+ } UNIXNU_LAYOUT;
+ 
+ //
+-// [ui] theme: default (upstream UniXNU boot menu) or oc-like (TUI card with
+-// pixel wordmark and Silkscreen/Fusion Pixel/Spleen bitmap fonts).
++// [ui] theme: picker (dark minimalist icon boot picker), default (upstream
++// UniXNU boot menu) or oc-like (TUI card with pixel wordmark and bitmap fonts).
+ //
+ typedef enum {
+   UniXNUThemeDefault,
+-  UniXNUThemeOcLike
++  UniXNUThemeOcLike,
++  UniXNUThemePicker
+ } UNIXNU_THEME;
+ 
+ #define UNIXNU_PORTRAIT_BELOW_DEFAULT  800   ///< width/height in thousandths.
+@@ -314,6 +318,102 @@ UniXNUConfigLoad (
    OUT UNIXNU_CONFIG   *Config
    );
  
@@ -286,6 +324,16 @@ index e3a1220..c7ae418 100644
 +VOID
 +ErhaiMenuWatchdogKick (
 +  VOID
++  );
++
++UINT8
++ErhaiLangLoad (
++  VOID
++  );
++
++VOID
++ErhaiLangSave (
++  IN UINT8  Lang
 +  );
 +
 +BOOLEAN
@@ -352,7 +400,106 @@ index e3a1220..c7ae418 100644
  // ---------------------------------------------------------------------------
  // Volumes and files (Volume.c)
  // ---------------------------------------------------------------------------
-@@ -628,22 +712,28 @@ UniXNULogoRender (
+@@ -548,6 +648,10 @@ typedef struct {
+   CHAR16                          Info[96];         ///< Injection summary line.
+   CHAR16                          Notice[96];       ///< Result of the last boot attempt.
+   CHAR16                          SourceHint[96];   ///< Cached config source label for footer.
++  UINT8                           Lang;             ///< Active picker language (0 = EN, 1 = ZH).
++  BOOLEAN                         PickerFallback;   ///< TRUE when picker fell back to default layout.
++  BOOLEAN                         PickerHasLang;    ///< TRUE when virtual language pill is shown.
++  BOOLEAN                         PickerInTools;    ///< TRUE while inside Tools submenu.
+ } UNIXNU_UI;
+ 
+ /**
+@@ -617,6 +721,87 @@ UniXNUUiOcLikeDrawStatus (
+   IN CONST CHAR16   *Text
+   );
+ 
++VOID
++UniXNUUiPickerInit (
++  IN  UNIXNU_CONFIG  *Config,
++  OUT UNIXNU_UI      *Ui
++  );
++
++BOOLEAN
++UniXNUUiPickerIsActive (
++  IN CONST UNIXNU_UI  *Ui
++  );
++
++VOID
++UniXNUUiPickerDrawFrame (
++  IN UNIXNU_UI      *Ui,
++  IN UNIXNU_CONFIG  *Config
++  );
++
++VOID
++UniXNUUiPickerDrawEntry (
++  IN UNIXNU_UI      *Ui,
++  IN UNIXNU_CONFIG  *Config,
++  IN UINTN          Index,
++  IN BOOLEAN        Selected
++  );
++
++VOID
++UniXNUUiPickerDrawStatus (
++  IN UNIXNU_UI      *Ui,
++  IN UINTN          Line,
++  IN CONST CHAR16   *Text
++  );
++
++VOID
++UniXNUUiPickerRedrawLangRegion (
++  IN UNIXNU_UI      *Ui,
++  IN UNIXNU_CONFIG  *Config,
++  IN UINTN          Selected
++  );
++
++VOID
++UniXNUUiPickerDrawConfirm (
++  IN UNIXNU_UI      *Ui,
++  IN CONST CHAR16   *Question,
++  IN CONST CHAR16   *ChoiceText OPTIONAL,
++  IN CONST CHAR16   *HintText
++  );
++
++VOID
++UniXNUUiPickerFormatCountdown (
++  IN  CONST UNIXNU_UI      *Ui,
++  IN  CONST UNIXNU_CONFIG  *Config,
++  IN  UINTN                TargetIndex,
++  IN  BOOLEAN              Terminal,
++  IN  INTN                 RemainingMs,
++  OUT CHAR16               *Out,
++  IN  UINTN                OutBytes
++  );
++
++CONST CHAR16 *
++UniXNUUiPickerKeyHint (
++  IN CONST UNIXNU_UI  *Ui,
++  IN BOOLEAN          HasInput,
++  IN BOOLEAN          CountdownActive
++  );
++
++VOID
++UniXNUUiPickerFormatNotice (
++  IN  CONST UNIXNU_UI  *Ui,
++  IN  BOOLEAN          Cancelled,
++  IN  CONST CHAR16     *Title,
++  IN  EFI_STATUS       Status,
++  OUT CHAR16           *Out,
++  IN  UINTN            OutBytes
++  );
++
++CONST CHAR16 *
++UniXNUUiPickerConfirmStr (
++  IN CONST UNIXNU_UI  *Ui,
++  IN UINTN            Kind
++  );
++
+ VOID
+ UniXNULogoRender (
+   OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Buffer,
+@@ -628,22 +808,28 @@ UniXNULogoRender (
  // Menu (Menu.c)
  // ---------------------------------------------------------------------------
  
@@ -387,7 +534,7 @@ index e3a1220..c7ae418 100644
  **/
  VOID
  UniXNUMenuRunTools (
-@@ -654,16 +744,17 @@ UniXNUMenuRunTools (
+@@ -654,16 +840,17 @@ UniXNUMenuRunTools (
  /**
    Ask the user to confirm an entry that has a `confirm` text. Without choices only the Enter key (the power key on a device with
    hardware keys) confirms and any other key cancels. With choices, Up/Down step through them and a final Cancel (selected first),
@@ -410,7 +557,7 @@ index e3a1220..c7ae418 100644
  
  #endif
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Main.c b/package/UniXNUPkg/Library/UniXNULib/Main.c
-index c54a57a..6df1e8f 100644
+index c54a57a..89a9de7 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Main.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Main.c
 @@ -57,10 +57,10 @@ UniXNURun (
@@ -437,7 +584,7 @@ index c54a57a..6df1e8f 100644
  
    UniXNUUiInit (&Config, &Ui);
  
-@@ -118,18 +120,18 @@ UniXNURun (
+@@ -118,18 +120,22 @@ UniXNURun (
      (UINT32)Stats.AcpiInstalled
      );
  
@@ -455,13 +602,18 @@ index c54a57a..6df1e8f 100644
 -      if (!UniXNUMenuConfirm (&Ui, Entry, &Choice)) {
 +      if (!UniXNUMenuConfirm (&Ui, Entry, Config.FallbackTimeout, &Choice)) {
          UniXNULog ("menu: entry %u not confirmed", (UINT32)Index);
-         UnicodeSPrint (Ui.Notice, sizeof (Ui.Notice), L"'%s' cancelled", Entry->Title);
+-        UnicodeSPrint (Ui.Notice, sizeof (Ui.Notice), L"'%s' cancelled", Entry->Title);
 -        Countdown = FALSE;
++        if (UniXNUUiPickerIsActive (&Ui)) {
++          UniXNUUiPickerFormatNotice (&Ui, TRUE, Entry->Title, EFI_SUCCESS, Ui.Notice, sizeof (Ui.Notice));
++        } else {
++          UnicodeSPrint (Ui.Notice, sizeof (Ui.Notice), L"'%s' cancelled", Entry->Title);
++        }
 +        MenuMode = UniXNUMenuWait;
          continue;
        }
  
-@@ -150,7 +150,7 @@ UniXNURun (
+@@ -150,7 +156,7 @@ UniXNURun (
  
      if ((Entry->Type == UniXNUEntryAction) && (Entry->Action == UniXNUActionTools)) {
        UniXNUMenuRunTools (&Ui, &Config);
@@ -470,7 +622,7 @@ index c54a57a..6df1e8f 100644
        continue;
      }
  
-@@ -160,12 +160,13 @@ UniXNURun (
+@@ -160,12 +166,17 @@ UniXNURun (
      }
  
      //
@@ -479,7 +631,12 @@ index c54a57a..6df1e8f 100644
 +    // The payload returned or failed: default failures reset (up to the
 +    // pause limit); non-default failures fall back to a bounded countdown.
      //
-     UnicodeSPrint (Ui.Notice, sizeof (Ui.Notice), L"'%s' returned: %r", Entry->Title, Status);
+-    UnicodeSPrint (Ui.Notice, sizeof (Ui.Notice), L"'%s' returned: %r", Entry->Title, Status);
++    if (UniXNUUiPickerIsActive (&Ui)) {
++      UniXNUUiPickerFormatNotice (&Ui, FALSE, Entry->Title, Status, Ui.Notice, sizeof (Ui.Notice));
++    } else {
++      UnicodeSPrint (Ui.Notice, sizeof (Ui.Notice), L"'%s' returned: %r", Entry->Title, Status);
++    }
      UniXNULog ("menu: entry %u returned %r", (UINT32)Index, Status);
 +    ErhaiHandleEntryFailed (&Config, Index, Entry);
      gBS->SetWatchdogTimer (0, 0, 0, NULL);
@@ -488,10 +645,10 @@ index c54a57a..6df1e8f 100644
    }
  }
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Menu.c b/package/UniXNUPkg/Library/UniXNULib/Menu.c
-index e3e4619..81d8246 100644
+index e3e4619..3c20186 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Menu.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Menu.c
-@@ -62,20 +62,30 @@ VOID
+@@ -62,20 +62,36 @@ VOID
  DrawCountdown (
    IN UNIXNU_UI      *Ui,
    IN UNIXNU_CONFIG  *Config,
@@ -504,6 +661,12 @@ index e3e4619..81d8246 100644
  {
    CHAR16  Line[128];
  
++  if (UniXNUUiPickerIsActive (Ui)) {
++    UniXNUUiPickerFormatCountdown (Ui, Config, TargetIndex, Terminal, RemainingMs, Line, sizeof (Line));
++    UniXNUUiDrawStatus (Ui, 0, Line);
++    return;
++  }
++
    if (RemainingMs >= 0) {
 -    UnicodeSPrint (
 -      Line,
@@ -531,7 +694,7 @@ index e3e4619..81d8246 100644
    } else {
      UnicodeSPrint (Line, sizeof (Line), L"Select an entry");
    }
-@@ -83,11 +93,13 @@ DrawCountdown (
+@@ -83,11 +99,13 @@ DrawCountdown (
    UniXNUUiDrawStatus (Ui, 0, Line);
  }
  
@@ -549,7 +712,7 @@ index e3e4619..81d8246 100644
    )
  {
    EFI_STATUS     Status;
-@@ -101,22 +113,71 @@ UniXNUMenuRun (
+@@ -101,22 +119,76 @@ UniXNUMenuRun (
    UINTN          Index;
    BOOLEAN        HasInput;
    BOOLEAN        UserActive;
@@ -565,7 +728,7 @@ index e3e4619..81d8246 100644
 +  UINTN          WatchdogTicks;
    INTN           LastShownSecond;
    UINTN          Count;
- 
+-
 -  Count    = Config->EntryCount;
 -  Selected = Config->DefaultIndex;
 -  HasInput = (CountInputDevices () > 0);
@@ -574,6 +737,9 @@ index e3e4619..81d8246 100644
 -    RemainingMs = HasInput ? -1 : (INTN)Config->FallbackTimeout * 1000;
 -  } else if (Config->Timeout < 0) {
 -    RemainingMs = HasInput ? -1 : (INTN)Config->FallbackTimeout * 1000;
++  UINTN          NavCount;
++  BOOLEAN        HasLangToggle;
++
 +  Count             = Config->EntryCount;
 +  Selected          = Config->DefaultIndex;
 +  HasInput          = (CountInputDevices () > 0);
@@ -589,6 +755,7 @@ index e3e4619..81d8246 100644
 +    if (ErhaiSelectAutoTarget (Config, &AutoIndex)) {
 +      CountdownTarget   = AutoIndex;
 +      CountdownTerminal = FALSE;
++      Selected          = AutoIndex;
 +    } else {
 +      CountdownTerminal = TRUE;
 +    }
@@ -600,6 +767,7 @@ index e3e4619..81d8246 100644
 +      if (ErhaiSelectAutoTarget (Config, &AutoIndex)) {
 +        CountdownTarget   = AutoIndex;
 +        CountdownTerminal = FALSE;
++        Selected          = AutoIndex;
 +      } else {
 +        CountdownTerminal = TRUE;
 +      }
@@ -622,6 +790,7 @@ index e3e4619..81d8246 100644
 +    if (ErhaiSelectAutoTarget (Config, &AutoIndex)) {
 +      CountdownTarget   = AutoIndex;
 +      CountdownTerminal = FALSE;
++      Selected          = AutoIndex;
 +      RemainingMs       = Config->Timeout * 1000;
 +    } else {
 +      CountdownTerminal = TRUE;
@@ -630,7 +799,43 @@ index e3e4619..81d8246 100644
    }
  
    RotateMs = Config->RotateSeconds * 1000;
-@@ -149,19 +210,25 @@ UniXNUMenuRun (
+@@ -124,18 +196,27 @@ UniXNUMenuRun (
+     RotateMs = DEFAULT_ROTATE_SEC * 1000;
+   }
+ 
++  Ui->PickerInTools = IsTools;
++  Ui->PickerHasLang = !IsTools && (Ui->Mode == UniXNUUiGraphics) && (Ui->Theme == UniXNUThemePicker);
++
+   UniXNUUiDrawFrame (Ui, Config);
+-  for (Index = 0; Index < Count; Index++) {
++  HasLangToggle = !IsTools && UniXNUUiPickerIsActive (Ui) && Ui->PickerHasLang;
++  NavCount      = HasLangToggle ? (Count + 1U) : Count;
++  for (Index = 0; Index < NavCount; Index++) {
+     UniXNUUiDrawEntry (Ui, Config, Index, Index == Selected);
+   }
+ 
+-  UniXNUUiDrawStatus (
+-    Ui,
+-    1,
+-    HasInput ? L"Up/Down: select    Enter: boot    1-9: boot entry    Esc: stop timer"
+-             : L"No input device: the default entry boots when the timer ends"
+-    );
+-  if (Ui->Notice[0] != L'\0') {
++  if (UniXNUUiPickerIsActive (Ui)) {
++    UniXNUUiDrawStatus (Ui, 1, UniXNUUiPickerKeyHint (Ui, HasInput, RemainingMs >= 0));
++  } else {
++    UniXNUUiDrawStatus (
++      Ui,
++      1,
++      HasInput ? L"Up/Down: select    Enter: boot    1-9: boot entry    Esc: stop timer"
++               : L"No input device: the default entry boots when the timer ends"
++      );
++  }
++  if ((Ui->Notice[0] != L'\0') && !UniXNUUiPickerIsActive (Ui)) {
+     UniXNUUiDrawStatus (Ui, 2, Ui->Notice);
+   }
+ 
+@@ -149,19 +230,25 @@ UniXNUMenuRun (
      (UINT32)RotateMs
      );
  
@@ -660,7 +865,7 @@ index e3e4619..81d8246 100644
    Events[EventCount++] = Timer;
    if (gST->ConIn != NULL) {
      Events[EventCount++] = gST->ConIn->WaitForKey;
-@@ -169,12 +236,13 @@ UniXNUMenuRun (
+@@ -169,12 +256,13 @@ UniXNUMenuRun (
  
    UserActive      = FALSE;
    RotateAccum     = 0;
@@ -675,7 +880,7 @@ index e3e4619..81d8246 100644
        LastShownSecond = Second;
      }
  
-@@ -185,13 +253,59 @@ UniXNUMenuRun (
+@@ -185,13 +273,62 @@ UniXNUMenuRun (
  
      Previous = Selected;
      if (Signaled == 0) {
@@ -732,22 +937,26 @@ index e3e4619..81d8246 100644
 +          Selected          = CountdownTarget;
 +          RemainingMs       = (INTN)ResumeSec * 1000;
 +          LastShownSecond   = -2;
++          if (UniXNUUiPickerIsActive (Ui)) {
++            UniXNUUiDrawStatus (Ui, 1, UniXNUUiPickerKeyHint (Ui, HasInput, TRUE));
++          }
 +          UniXNULog ("menu: idle timeout, resuming %u s countdown to %u", (UINT32)ResumeSec, (UINT32)CountdownTarget);
 +        }
        }
  
        if (!UserActive && (RotateMs > 0) && (Count > 1)) {
-@@ -206,14 +320,19 @@ UniXNUMenuRun (
+@@ -206,24 +343,36 @@ UniXNUMenuRun (
          continue;
        }
  
 +      IdleMs = 0;
        if (!UserActive) {
++        BOOLEAN  WasCounting = (RemainingMs >= 0);
          //
 -        // The first key takes over: no more countdown or rotation, and the
 -        // highlight returns to the default before the key applies.
 +        // The first key pauses the countdown and returns the highlight to the
-+        // default entry before applying the key; idle timeout restarts it.
++        // active target before applying the key; idle timeout restarts it.
          //
 -        UserActive  = TRUE;
 -        RemainingMs = -1;
@@ -755,14 +964,52 @@ index e3e4619..81d8246 100644
 +        UserActive        = TRUE;
 +        RemainingMs       = -1;
 +        CountdownTerminal = FALSE;
-+        Selected          = Config->DefaultIndex;
++        Selected          = (CountdownTarget < Count) ? CountdownTarget : Config->DefaultIndex;
++        if (WasCounting && UniXNUUiPickerIsActive (Ui)) {
++          UniXNUUiDrawStatus (Ui, 1, UniXNUUiPickerKeyHint (Ui, HasInput, FALSE));
++        }
 +      } else if (RemainingMs >= 0) {
 +        RemainingMs       = -1;
 +        CountdownTerminal = FALSE;
++        if (UniXNUUiPickerIsActive (Ui)) {
++          UniXNUUiDrawStatus (Ui, 1, UniXNUUiPickerKeyHint (Ui, HasInput, FALSE));
++        }
        }
  
        if ((Key.ScanCode == SCAN_UP) || (Key.UnicodeChar == L'k')) {
-@@ -247,6 +366,16 @@ UniXNUMenuRun (
+-        Selected = (Selected + Count - 1) % Count;
++        Selected = (Selected + NavCount - 1) % NavCount;
+       } else if ((Key.ScanCode == SCAN_DOWN) || (Key.UnicodeChar == L'j')) {
+-        Selected = (Selected + 1) % Count;
++        Selected = (Selected + 1) % NavCount;
+       } else if (Key.ScanCode == SCAN_HOME) {
+         Selected = 0;
+       } else if (Key.ScanCode == SCAN_END) {
+-        Selected = Count - 1;
++        Selected = NavCount - 1;
+       } else if ((Key.UnicodeChar >= L'1') && (Key.UnicodeChar <= L'9') && ((UINTN)(Key.UnicodeChar - L'1') < Count)) {
+         Selected = Key.UnicodeChar - L'1';
+         UniXNULog ("menu: key %c, booting %u", Key.UnicodeChar, (UINT32)Selected);
+@@ -231,6 +380,14 @@ UniXNUMenuRun (
+       } else if ((Key.UnicodeChar == CHAR_CARRIAGE_RETURN) || (Key.UnicodeChar == CHAR_LINEFEED) ||
+                  (Key.UnicodeChar == L' ') || (Key.ScanCode == SCAN_RIGHT) || (Key.ScanCode == SCAN_SUSPEND))
+       {
++        if (HasLangToggle && (Selected == Count)) {
++          Ui->Lang = (Ui->Lang == 0U) ? 1U : 0U;
++          ErhaiLangSave (Ui->Lang);
++          UniXNUUiPickerRedrawLangRegion (Ui, Config, Selected);
++          UniXNUUiDrawStatus (Ui, 1, UniXNUUiPickerKeyHint (Ui, HasInput, RemainingMs >= 0));
++          LastShownSecond = -2;
++          continue;
++        }
+         UniXNULog ("menu: enter, booting %u", (UINT32)Selected);
+         break;
+       }
+@@ -244,9 +401,20 @@ UniXNUMenuRun (
+ 
+   gBS->SetTimer (Timer, TimerCancel, 0);
+   gBS->CloseEvent (Timer);
++  Ui->PickerInTools = FALSE;
    return Selected;
  }
  
@@ -779,7 +1026,7 @@ index e3e4619..81d8246 100644
  //
  // The Tools submenu reuses the ordinary menu loop against a temporary config
  // whose entries are the installed menu plugins plus a leading Back entry. The
-@@ -365,7 +494,7 @@ UniXNUMenuRunTools (
+@@ -365,7 +533,7 @@ UniXNUMenuRunTools (
    CopyMem (SavedNotice, Ui->Notice, sizeof (SavedNotice));
    Ui->Notice[0] = L'\0';
    for ( ; ;) {
@@ -788,7 +1035,7 @@ index e3e4619..81d8246 100644
      if ((Selected == 0) || (Selected > PluginCount)) {
        break;
      }
-@@ -403,15 +532,23 @@ Done:
+@@ -403,15 +571,23 @@ Done:
  
  BOOLEAN
  UniXNUMenuConfirm (
@@ -816,7 +1063,20 @@ index e3e4619..81d8246 100644
    CHAR16         Line[160];
  
    *Choice = 0;
-@@ -437,30 +574,64 @@ UniXNUMenuConfirm (
+@@ -427,8 +603,10 @@ UniXNUMenuConfirm (
+   Shown = Items > 0 ? Items - 1 : 0;
+ 
+   UnicodeSPrint (Line, sizeof (Line), L"%s", Entry->Confirm);
+-  UniXNUUiDrawStatus (Ui, 0, Line);
+-  UniXNUUiDrawStatus (Ui, 2, Items > 0 ? L"Volume keys: choose     Power key: confirm" : L"Power key = confirm     any other key = cancel");
++  if (!UniXNUUiPickerIsActive (Ui)) {
++    UniXNUUiDrawStatus (Ui, 0, Line);
++    UniXNUUiDrawStatus (Ui, 2, Items > 0 ? L"Volume keys: choose     Power key: confirm" : L"Power key = confirm     any other key = cancel");
++  }
+ 
+   //
+   // The press that chose the entry, and anything typed since, must not answer the question.
+@@ -437,30 +615,74 @@ UniXNUMenuConfirm (
    while (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &Key))) {
    }
  
@@ -845,21 +1105,31 @@ index e3e4619..81d8246 100644
 -    } else {
 -      UniXNUUiDrawStatus (Ui, 1, L"");
 +    if (NeedsRedraw) {
-+      if (Items > 0) {
++      if (UniXNUUiPickerIsActive (Ui)) {
++        CHAR16        ChoiceBuf[160];
++        CONST CHAR16  *Hint = UniXNUUiPickerConfirmStr (Ui, Items > 0 ? 1U : 2U);
++        if (Items > 0) {
++          CONST CHAR16  *Label = (Shown + 1 == Items) ? UniXNUUiPickerConfirmStr (Ui, 0U) : Entry->ConfirmTitles[Shown];
++          UnicodeSPrint (ChoiceBuf, sizeof (ChoiceBuf), L"<  %s  >", Label);
++          UniXNUUiPickerDrawConfirm (Ui, Entry->Confirm, ChoiceBuf, Hint);
++        } else {
++          UniXNUUiPickerDrawConfirm (Ui, Entry->Confirm, NULL, Hint);
++        }
++      } else if (Items > 0) {
 +        UnicodeSPrint (Line, sizeof (Line), L"<  %s  >", (Shown + 1 == Items) ? L"Cancel" : Entry->ConfirmTitles[Shown]);
 +        UniXNUUiDrawStatus (Ui, 1, Line);
 +      } else {
 +        UniXNUUiDrawStatus (Ui, 1, L"");
 +      }
 +      NeedsRedraw = FALSE;
-+    }
-+
-+    if (EFI_ERROR (gBS->WaitForEvent (2, Events, &Signaled))) {
-+      break;
      }
  
 -    if (EFI_ERROR (gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index))) {
 -      return FALSE;
++    if (EFI_ERROR (gBS->WaitForEvent (2, Events, &Signaled))) {
++      break;
++    }
++
 +    if (Signaled == 0) {
 +      IdleMs += TICK_MS;
 +      if (IdleMs >= IdleLimitMs) {
@@ -890,7 +1160,7 @@ index e3e4619..81d8246 100644
          continue;
        }
      }
-@@ -468,16 +639,21 @@ UniXNUMenuConfirm (
+@@ -468,16 +690,21 @@ UniXNUMenuConfirm (
      if ((Key.UnicodeChar == CHAR_CARRIAGE_RETURN) || (Key.UnicodeChar == CHAR_LINEFEED)) {
        if (Items > 0) {
          if (Shown + 1 == Items) {
@@ -915,13 +1185,86 @@ index e3e4619..81d8246 100644
 +  gBS->CloseEvent (Timer);
 +  return Confirmed;
  }
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Ui.c b/package/UniXNUPkg/Library/UniXNULib/Ui.c
+index 30cbb96..f8d7574 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
+@@ -671,7 +671,17 @@ UniXNUUiInit (
+       Ui->Width  = Ui->Gop->Mode->Info->HorizontalResolution;
+       Ui->Height = Ui->Gop->Mode->Info->VerticalResolution;
+       Ui->Portrait = UniXNUUiChoosePortrait (Config->Layout, Config->PortraitBelow, Ui->Width, Ui->Height);
+-      if (Ui->Theme == UniXNUThemeOcLike) {
++      if (Ui->Theme == UniXNUThemePicker) {
++        UniXNUUiPickerInit (Config, Ui);
++        if (Ui->PickerFallback) {
++          if (Ui->Portrait) {
++            Ui->Margin = Ui->Width / 12;
++            Ui->Scale  = (Config->Scale > 0) ? Config->Scale : MAX (1, Ui->Width / 270);
++          } else {
++            Ui->Scale = (Config->Scale > 0) ? Config->Scale : MAX (1, Ui->Height / 540);
++          }
++        }
++      } else if (Ui->Theme == UniXNUThemeOcLike) {
+         UniXNUUiOcLikeInit (Config, Ui);
+       } else if (Ui->Portrait) {
+         //
+@@ -699,7 +709,8 @@ UniXNUUiInit (
+       Ui->Height,
+       (UINT32)Ui->Scale,
+       Ui->Portrait ? "portrait" : "landscape",
+-      (Ui->Theme == UniXNUThemeOcLike) ? "oc-like" : "default"
++      (Ui->Theme == UniXNUThemePicker) ? "picker" :
++      ((Ui->Theme == UniXNUThemeOcLike) ? "oc-like" : "default")
+       );
+   } else if (Ui->Mode == UniXNUUiText) {
+     UniXNULog ("ui: text console %ux%u", (UINT32)Ui->TextColumns, (UINT32)Ui->TextRows);
+@@ -752,6 +763,13 @@ UniXNUUiDrawFrame (
+     return;
+   }
+ 
++  if (Ui->Theme == UniXNUThemePicker) {
++    UniXNUUiPickerDrawFrame (Ui, Config);
++    if (!Ui->PickerFallback) {
++      return;
++    }
++  }
++
+   if (Ui->Theme == UniXNUThemeOcLike) {
+     UniXNUUiOcLikeDrawFrame (Ui, Config);
+     return;
+@@ -845,6 +863,11 @@ UniXNUUiDrawEntry (
+   CONST CHAR16                   *Tag;
+   CHAR16                         Line[160];
+ 
++  if (UniXNUUiPickerIsActive (Ui)) {
++    UniXNUUiPickerDrawEntry (Ui, Config, Index, Selected);
++    return;
++  }
++
+   if (Index >= Ui->VisibleRows) {
+     return;
+   }
+@@ -926,6 +949,11 @@ UniXNUUiDrawStatus (
+     return;
+   }
+ 
++  if (UniXNUUiPickerIsActive (Ui)) {
++    UniXNUUiPickerDrawStatus (Ui, Line, Text);
++    return;
++  }
++
+   if (Ui->Theme == UniXNUThemeOcLike) {
+     UniXNUUiOcLikeDrawStatus (Ui, Line, Text);
+     return;
 diff --git a/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf b/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
-index 2128590..1c2d3bc 100644
+index 2128590..5d6ebce 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
 +++ b/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
-@@ -29,17 +29,23 @@
+@@ -28,18 +28,25 @@
+   Toml.c
    Ui.c
    UiOcLike.c
++  UiPicker.c
    Volume.c
 +  ErhaiBootBridge.c
  
@@ -943,7 +1286,7 @@ index 2128590..1c2d3bc 100644
    MemoryAllocationLib
    PcdLib
    PrintLib
-@@ -51,6 +57,7 @@
+@@ -51,6 +58,7 @@
    gEfiFileInfoGuid                ## CONSUMES
    gFdtTableGuid                   ## SOMETIMES_CONSUMES ## SOMETIMES_PRODUCES
    gLinuxEfiInitrdMediaGuid        ## SOMETIMES_PRODUCES

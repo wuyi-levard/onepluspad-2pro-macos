@@ -416,6 +416,17 @@ class Stage0AndBootHookTests(unittest.TestCase):
         self.assertNotIn(reboot_off, stage_range)
         self.assertEqual(stage_range & stock_dt_cells, set())
         self.assertEqual(stage_range & observed_firmware_bytes, set())
+        lang_off = raw['boot']['menu'].get('sdam_lang_offset')
+        if lang_off is not None:
+            lang_range = set(range(lang_off, lang_off + 2))
+            self.assertTrue(lang_range.issubset(set(range(0x45, 0x80))))
+            self.assertEqual(lang_range & mailbox_range, set())
+            self.assertEqual(lang_range & stage_range, set())
+            self.assertEqual(lang_range & sleep_range, set())
+            self.assertEqual(lang_range & rtc_range, set())
+            self.assertNotIn(reboot_off, lang_range)
+            self.assertEqual(lang_range & stock_dt_cells, set())
+            self.assertEqual(lang_range & observed_firmware_bytes, set())
 
 
 if __name__ == '__main__':

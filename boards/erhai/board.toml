@@ -639,6 +639,7 @@ sdam_ppid = 0x071
 sdam_offset = 0x50
 # 2-byte PMIC SDAM2 boot-stage marker (+0 current, +1 previous boot: 0xB1 Stage 0, 0xB2 UEFI, 0xB3 DarwinBoot, 0xB4 XNU); all-zero across boots and outside stock DT / firmware cells.
 sdam_stage_offset = 0x70
+# 0x72..0x73: 2-byte PMIC SDAM2 picker language slot ([boot.menu] sdam_lang_offset); protected by foreign-byte guard before write.
 # Linux sysfs nvmem identification (drivers/nvmem/qcom-spmi-sdam.c + arch/arm64/boot/dts/qcom/pmk8550.dtsi):
 # /sys/bus/nvmem/devices/spmi_sdam*/of_node resolves to .../pmic@0/nvram@7100, and SDAM_SIZE at 0x44 == 0x04.
 sdam_of_suffix = "pmic@0/nvram@7100"
@@ -662,3 +663,5 @@ reboot_reason_ppid = 0x071
 reboot_reason_offset = 0x48
 reboot_reason_shift = 1
 reboot_mode_bootloader = 0x02
+# 2-byte complement-paired [val, ~val] picker language slot (1=en, 2=zh) in pmic@0/nvram@7100 (pmk8550.dtsi); unclaimed in stock DT and all-zero on hardware.
+sdam_lang_offset = 0x72

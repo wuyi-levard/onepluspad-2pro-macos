@@ -11,6 +11,7 @@
 
 #include "../BootHandoff.h"
 #include "../ButtonsLogic.h"
+#include "../PickerLang.h"
 
 #ifdef UNIXNU_TOML_SRC
 #include <stdarg.h>
@@ -93,7 +94,25 @@ struct TOML_NODE {
 
 #define UNIXNU_INTERNAL_H_
 #include UNIXNU_TOML_SRC
+typedef int8_t    INT8;
+typedef uint16_t  UINT16;
+#else
+#include <stddef.h>
+typedef uint16_t  CHAR16;
+typedef char      CHAR8;
+typedef uint8_t   UINT8;
+typedef int8_t    INT8;
+typedef uint16_t  UINT16;
+typedef uint32_t  UINT32;
+typedef size_t    UINTN;
+#define CONST  const
+#define STATIC static
+#define IN
 #endif
+
+#include "../PickerIcons.h"
+#include "../PickerFont.h"
+#include "../PickerI18n.h"
 
 static void test_handoff_menu_policy(void)
 {
@@ -603,6 +622,259 @@ static void test_installed_os_inventory_and_filtering(void)
     assert(strcmp(filtered_ids[at.entry_index], "macos") == 0);
 }
 
+static size_t test_rle_decoded_len(const uint8_t *data, uint32_t len)
+{
+    size_t out = 0;
+    uint32_t i = 0;
+    while (i < len) {
+        uint8_t tag = data[i++];
+        if (tag < 0x80U) {
+            uint32_t cnt = (uint32_t)tag + 1U;
+            assert(i + cnt <= len);
+            i += cnt;
+            out += cnt;
+        } else {
+            assert(i < len);
+            uint32_t cnt = (uint32_t)(tag - 0x80U) + 2U;
+            i += 1U;
+            out += cnt;
+        }
+    }
+    return out;
+}
+
+static int test_font_has_cp(const PICKER_FONT *font, uint16_t cp)
+{
+    size_t lo = 0, hi = font->GlyphCount;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2U;
+        uint16_t cur = font->Glyphs[mid].Codepoint;
+        if (cur == cp) return 1;
+        if (cur < cp) lo = mid + 1U;
+        else hi = mid;
+    }
+    return 0;
+}
+
+struct mock_sdam_fault {
+    stage0_u8 regs[128];
+    int       fail_read;
+    int       fail_read_at;  /* 1-based read call to fail, 0 = disabled */
+    int       fail_write;
+    int       fail_write_at; /* 1-based write call to fail, 0 = disabled */
+    int       corrupt_write;
+    unsigned  reads;
+    unsigned  writes;
+};
+
+static int fault_sdam_read8(void *ctx, stage0_u8 reg, stage0_u8 *out)
+{
+    struct mock_sdam_fault *m = (struct mock_sdam_fault *)ctx;
+    m->reads++;
+    if (m->fail_read || (m->fail_read_at > 0 && (int)m->reads == m->fail_read_at) || reg >= 128U) return -1;
+    *out = m->regs[reg];
+    return 0;
+}
+
+static int fault_sdam_write8(void *ctx, stage0_u8 reg, stage0_u8 val)
+{
+    struct mock_sdam_fault *m = (struct mock_sdam_fault *)ctx;
+    m->writes++;
+    if (m->fail_write || (m->fail_write_at > 0 && (int)m->writes == m->fail_write_at) || reg >= 128U) return -1;
+    m->regs[reg] = m->corrupt_write ? (stage0_u8)(val ^ 0x55U) : val;
+    return 0;
+}
+
+static void test_picker_sdam_lang(void)
+{
+    struct mock_sdam_fault m;
+    memset(&m, 0, sizeof(m));
+    struct stage0_sdam_io sdam = { fault_sdam_read8, fault_sdam_write8, &m, 0x50U };
+    unsigned lang = 99U;
+
+    /* Offset bounds: 0x45..0x7E valid for 2 bytes. */
+    assert(!picker_sdam_lang_valid_offset(0x44U));
+    assert(picker_sdam_lang_valid_offset(0x45U));
+    assert(picker_sdam_lang_valid_offset(0x7EU));
+    assert(!picker_sdam_lang_valid_offset(0x7FU));
+    assert(picker_sdam_lang_read(&sdam, 0x44U, &lang) == PICKER_SDAM_ERR_IO);
+    assert(picker_sdam_lang_write(&sdam, 0x7FU, PICKER_SDAM_LANG_ZH) == PICKER_SDAM_ERR_IO);
+
+    /* Empty slot reads as UNSET (default EN). */
+    assert(picker_sdam_lang_read(&sdam, 0x72U, &lang) == 0 && lang == PICKER_SDAM_LANG_UNSET);
+
+    /* Write ZH -> {0x02, 0xFD}, read back ZH. */
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == 0);
+    assert(m.regs[0x72] == 0x02U && m.regs[0x73] == 0xFDU && m.writes == 2U);
+    assert(picker_sdam_lang_read(&sdam, 0x72U, &lang) == 0 && lang == PICKER_SDAM_LANG_ZH);
+
+    /* Re-writing identical language is a no-op (zero SPMI writes). */
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == 0);
+    assert(m.writes == 2U);
+
+    /* Toggle to EN -> {0x01, 0xFE}, read back EN. */
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_EN) == 0);
+    assert(m.regs[0x72] == 0x01U && m.regs[0x73] == 0xFEU && m.writes == 4U);
+    assert(picker_sdam_lang_read(&sdam, 0x72U, &lang) == 0 && lang == PICKER_SDAM_LANG_EN);
+
+    /* Invalid enum rejected. */
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_UNSET) == PICKER_SDAM_ERR_IO);
+    assert(picker_sdam_lang_write(&sdam, 0x72U, 3U) == PICKER_SDAM_ERR_IO);
+
+    /*
+     * Inject an actual fault on the 2nd write8 call inside picker_sdam_lang_write
+     * to verify complement-first write ordering (reg+1 written, reg interrupted),
+     * safe UNSET decode on read, and clean recovery on the next write.
+     */
+    m.regs[0x72] = 0x00U;
+    m.regs[0x73] = 0x00U;
+    m.writes = 0U;
+    m.fail_write_at = 2;
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == PICKER_SDAM_ERR_IO);
+    m.fail_write_at = 0;
+    assert(m.regs[0x72] == 0x00U && m.regs[0x73] == 0xFDU);
+    assert(picker_sdam_lang_read(&sdam, 0x72U, &lang) == 0 && lang == PICKER_SDAM_LANG_UNSET);
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == 0);
+    assert(m.regs[0x72] == 0x02U && m.regs[0x73] == 0xFDU);
+
+    /* Interrupt EN transition after reg+1: leaves {0x02, 0xFE}, recovers cleanly. */
+    m.writes = 0U;
+    m.fail_write_at = 2;
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_EN) == PICKER_SDAM_ERR_IO);
+    m.fail_write_at = 0;
+    assert(m.regs[0x72] == 0x02U && m.regs[0x73] == 0xFEU);
+    assert(picker_sdam_lang_read(&sdam, 0x72U, &lang) == 0 && lang == PICKER_SDAM_LANG_UNSET);
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_EN) == 0);
+    assert(m.regs[0x72] == 0x01U && m.regs[0x73] == 0xFEU);
+
+    /* True foreign bytes (including unreachable {0x01,0x00}/{0x02,0x00}) refuse with 0 writes. */
+    const stage0_u8 foreign_cases[][2] = {
+        { 0x01U, 0x00U },
+        { 0x02U, 0x00U },
+        { 0xAAU, 0x55U },
+        { 0x03U, 0xFCU },
+        { 0x00U, 0x01U },
+        { 0xFFU, 0xFFU },
+        { 0xB1U, 0xB2U },
+    };
+    for (unsigned i = 0; i < sizeof(foreign_cases) / sizeof(foreign_cases[0]); ++i) {
+        unsigned before_writes = m.writes;
+        m.regs[0x72] = foreign_cases[i][0];
+        m.regs[0x73] = foreign_cases[i][1];
+        assert(picker_sdam_lang_read(&sdam, 0x72U, &lang) == 0 && lang == PICKER_SDAM_LANG_UNSET);
+        assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_EN) == PICKER_SDAM_ERR_FOREIGN);
+        assert(m.writes == before_writes);
+        assert(m.regs[0x72] == foreign_cases[i][0] && m.regs[0x73] == foreign_cases[i][1]);
+    }
+
+    /* I/O failure (initial read, write, verification readback) and readback mismatch return -1. */
+    m.regs[0x72] = 0x00U;
+    m.regs[0x73] = 0x00U;
+    m.fail_read = 1;
+    assert(picker_sdam_lang_read(&sdam, 0x72U, &lang) == PICKER_SDAM_ERR_IO);
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == PICKER_SDAM_ERR_IO);
+    m.fail_read = 0;
+    m.reads = 0U;
+    m.fail_read_at = 3; /* fail verification readback after both writes succeed */
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == PICKER_SDAM_ERR_IO);
+    m.fail_read_at = 0;
+    m.regs[0x72] = 0x00U;
+    m.regs[0x73] = 0x00U;
+    m.fail_write = 1;
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == PICKER_SDAM_ERR_IO);
+    m.fail_write = 0;
+    m.corrupt_write = 1;
+    assert(picker_sdam_lang_write(&sdam, 0x72U, PICKER_SDAM_LANG_ZH) == PICKER_SDAM_ERR_IO);
+    m.corrupt_write = 0;
+}
+
+static int test_notice_is_mapped(const char *notice)
+{
+    if (!notice || !notice[0]) return 0;
+    for (unsigned n = 0; n < sizeof(gPickerNoticeMap) / sizeof(gPickerNoticeMap[0]); ++n) {
+        if (strcmp(notice, gPickerNoticeMap[n].English) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void test_picker_assets_and_i18n(void)
+{
+    /* Verify every OS and utility icon decodes cleanly to exact W*H pixels. */
+    for (unsigned i = 0; i < PickerIconCount; ++i) {
+        const PICKER_ICON *ic = &gPickerOsIcons[i];
+        assert(ic->Width == PICKER_OS_ICON_SIZE && ic->Height == PICKER_OS_ICON_SIZE);
+        assert(test_rle_decoded_len(ic->Data, ic->DataLen) == (size_t)ic->Width * ic->Height);
+    }
+    for (unsigned i = 0; i < PickerUtilCount; ++i) {
+        const PICKER_ICON *ic = &gPickerUtilIcons[i];
+        assert(ic->Width == PICKER_UTIL_ICON_SIZE && ic->Height == PICKER_UTIL_ICON_SIZE);
+        assert(test_rle_decoded_len(ic->Data, ic->DataLen) == (size_t)ic->Width * ic->Height);
+    }
+
+    /* Verify both font faces are strictly sorted, bounds-safe, and RLE-valid. */
+    const PICKER_FONT *faces[2] = { &gPickerFontLarge, &gPickerFontSmall };
+    for (unsigned f = 0; f < 2; ++f) {
+        const PICKER_FONT *font = faces[f];
+        assert(font->GlyphCount >= 95U);
+        for (unsigned g = 0; g < font->GlyphCount; ++g) {
+            const PICKER_GLYPH *gl = &font->Glyphs[g];
+            if (g > 0) {
+                assert(font->Glyphs[g - 1].Codepoint < gl->Codepoint);
+            }
+            if (gl->Width > 0 && gl->Height > 0) {
+                assert((uint64_t)gl->DataOffset + gl->DataLen <= font->DataSize);
+                size_t expected_packed = ((size_t)gl->Width * gl->Height + 1U) / 2U;
+                assert(test_rle_decoded_len(font->Data + gl->DataOffset, gl->DataLen) == expected_packed);
+            }
+        }
+        /* Full printable ASCII coverage. */
+        for (uint16_t cp = 0x20U; cp <= 0x7EU; ++cp) {
+            assert(test_font_has_cp(font, cp));
+        }
+        /* Every codepoint in EN/ZH UI strings and notice translations exists in both faces. */
+        for (unsigned l = 0; l < 2; ++l) {
+            for (unsigned s = 0; s < PICKER_STR_COUNT; ++s) {
+                const CHAR16 *p = PickerStr((PICKER_LANG)l, (PICKER_STR_ID)s);
+                for (; *p != 0; ++p) {
+                    assert(test_font_has_cp(font, *p));
+                }
+            }
+        }
+        for (unsigned n = 0; n < sizeof(gPickerNoticeMap) / sizeof(gPickerNoticeMap[0]); ++n) {
+            for (const CHAR16 *p = gPickerNoticeMap[n].Chinese; *p != 0; ++p) {
+                assert(test_font_has_cp(font, *p));
+            }
+        }
+    }
+
+    /* Cross-check all 6 BootHandoff.h policy notices against gPickerNoticeMap. */
+    assert(test_notice_is_mapped(boot_entry_pause_notice("macos")));
+    assert(test_notice_is_mapped(boot_entry_pause_notice("linux")));
+    assert(test_notice_is_mapped(boot_entry_pause_notice("other")));
+    {
+        const char *ids[2] = { "macos", "android" };
+        struct stage0_record ho;
+        struct boot_menu_decision d;
+
+        memset(&ho, 0, sizeof(ho));
+        ho.flags = STAGE0_HF_REQ_CLEAR_ERR;
+        d = boot_apply_handoff_policy_ex(ids, 2U, 0U, 3, &ho, 0);
+        assert(test_notice_is_mapped(d.notice));
+
+        memset(&ho, 0, sizeof(ho));
+        ho.target = STAGE0_ID_LINUX;
+        d = boot_apply_handoff_policy_ex(ids, 2U, 0U, 3, &ho, 0);
+        assert(test_notice_is_mapped(d.notice));
+
+        memset(&ho, 0, sizeof(ho));
+        ho.attempts[STAGE0_ATTEMPT_BOOT_BIN] = BOOT_GUARD_PAUSE_ATTEMPTS;
+        d = boot_apply_handoff_policy_ex(ids, 2U, 0U, 3, &ho, 1);
+        assert(test_notice_is_mapped(d.notice));
+    }
+}
+
 int main(int argc, char **argv)
 {
     test_handoff_menu_policy();
@@ -611,6 +883,8 @@ int main(int argc, char **argv)
     test_terminal_and_launcher_outcomes();
     test_erhai_buttons_logic();
     test_installed_os_inventory_and_filtering();
+    test_picker_sdam_lang();
+    test_picker_assets_and_i18n();
 
 #ifdef UNIXNU_TOML_SRC
     if (argc == 5) {

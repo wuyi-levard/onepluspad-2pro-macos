@@ -21,9 +21,12 @@
 #include "BootHandoff.h"
 #include "Handoff.h"
 #include "ErhaiBootBoard.h"
+#include "ErhaiMenuBoard.h"
 #include "ErhaiSdam.h"
 #include "ErhaiBootTerminal.h"
 #include "LinuxFdtTransplant.h"
+#include "PickerI18n.h"
+#include "PickerLang.h"
 
 #define DARWIN_BUNDLE_PATH      L"\\EFI\\DARWIN\\BOOT.BIN"
 #define DARWIN_PREV_BUNDLE_PATH L"\\EFI\\DARWIN\\BOOT.PREV.BIN"
@@ -174,6 +177,43 @@ VOID ErhaiMenuWatchdogKick(VOID)
     ZeroMem(&Args, sizeof(Args));
     Args.Arg0 = 0x86000007U;
     ArmCallSmc(&Args);
+}
+
+UINT8 ErhaiLangLoad(VOID)
+{
+    if (ERHAI_SDAM_LANG_OFFSET == 0U) {
+        return (UINT8)PickerLangEn;
+    }
+    struct stage0_sdam_io Sdam;
+    UINT16                Apid = 0;
+    unsigned              Lang = PICKER_SDAM_LANG_UNSET;
+    if (EFI_ERROR(ErhaiSdamInit(&Sdam, &Apid))) {
+        return (UINT8)PickerLangEn;
+    }
+    if (picker_sdam_lang_read(&Sdam, (stage0_u8)ERHAI_SDAM_LANG_OFFSET, &Lang) == 0 &&
+        Lang == PICKER_SDAM_LANG_ZH) {
+        return (UINT8)PickerLangZh;
+    }
+    return (UINT8)PickerLangEn;
+}
+
+VOID ErhaiLangSave(UINT8 Lang)
+{
+    if (ERHAI_SDAM_LANG_OFFSET == 0U) {
+        return;
+    }
+    struct stage0_sdam_io Sdam;
+    UINT16                Apid = 0;
+    if (EFI_ERROR(ErhaiSdamInit(&Sdam, &Apid))) {
+        return;
+    }
+    unsigned Encoded = (Lang == (UINT8)PickerLangZh) ? PICKER_SDAM_LANG_ZH : PICKER_SDAM_LANG_EN;
+    int Rc = picker_sdam_lang_write(&Sdam, (stage0_u8)ERHAI_SDAM_LANG_OFFSET, Encoded);
+    if (Rc == PICKER_SDAM_ERR_FOREIGN) {
+        MenuCheckpoint("Menu lang SDAM2 slot holds foreign bytes; write skipped\n");
+    } else if (Rc == PICKER_SDAM_ERR_IO) {
+        MenuCheckpoint("Menu lang SDAM2 write/readback failed\n");
+    }
 }
 
 VOID ErhaiMenuNoteHealthyExit(VOID)

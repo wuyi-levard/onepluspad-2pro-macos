@@ -252,6 +252,42 @@ class Compose(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'overlapping splash framebuffer range inconsistently'):
                 H['ensure_splash_dtb'](source, base, size)
 
+    def test_sdam_lang_offset_validation(self):
+        """boot.menu.sdam_lang_offset must pass identical validation in boot-hook.py and boot-stage-darwin.py."""
+        import tomllib
+        stage_darwin = runpy.run_path(str(REPO / 'tools/boot-stage-darwin.py'))
+        base_text = self.board.read_text(encoding='utf-8')
+        # Valid configured offset (0x72) and omitted offset both pass in both tools.
+        H['load_board_config'](self.board, self.gop)
+        self.assertIn('0x72U', stage_darwin['render_menu_board_header'](tomllib.loads(base_text)))
+        no_lang_text = base_text.replace('sdam_lang_offset = 0x72', '')
+        no_lang = self.root / 'no-lang-board.toml'
+        no_lang.write_text(no_lang_text, encoding='utf-8')
+        H['load_board_config'](no_lang, self.gop)
+        self.assertIn('0x0U', stage_darwin['render_menu_board_header'](tomllib.loads(no_lang_text)))
+
+        bad_cases = [
+            ('0x0', 'must lie inside 0x45..0x7e'),
+            ('0x44', 'must lie inside 0x45..0x7e'),
+            ('0x7f', 'must lie inside 0x45..0x7e'),
+            ('0x48', 'overlaps reserved SDAM bytes'),
+            ('0x58', 'overlaps reserved SDAM bytes'),
+            ('0x76', 'overlaps reserved SDAM bytes'),
+            ('0x50', 'overlaps boot mailbox'),
+            ('0x56', 'overlaps boot mailbox'),
+            ('0x70', 'overlaps sdam_stage_offset'),
+            ('0x71', 'overlaps sdam_stage_offset'),
+            ('0x68', 'overlaps sleep forensics'),
+        ]
+        for value, expected_err in bad_cases:
+            bad_text = base_text.replace('sdam_lang_offset = 0x72', f'sdam_lang_offset = {value}')
+            bad = self.root / f'bad-lang-{value}.toml'
+            bad.write_text(bad_text, encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, expected_err, msg=f'boot-hook sdam_lang_offset={value}'):
+                H['load_board_config'](bad, self.gop)
+            with self.assertRaisesRegex(ValueError, expected_err, msg=f'boot-stage-darwin sdam_lang_offset={value}'):
+                stage_darwin['render_menu_board_header'](tomllib.loads(bad_text))
+
 
 if __name__ == '__main__':
     unittest.main()
