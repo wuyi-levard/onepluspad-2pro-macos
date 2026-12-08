@@ -1,0 +1,595 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wuyi-levard <1681252+wuyi-levard@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 16:09:58 +0800
+Subject: [PATCH] kernel: expose paired boot volume group flags, APFS
+ properties, and volfs
+
+Even after f1a4b8e enabled CONFIG_VOLFS and union volfs traversal (fixing
+mds _oidParentForOid error 2), / remains at 'Indexing disabled.' and
+third-party DMG-installed apps under /Applications still do not appear in
+Dock's Apps launcher because / and /System/Volumes/Data are not exposed
+as a paired ROSV boot volume group.
+
+On stock macOS (vfs_syscalls.c KERNEL_MOUNT_DATAVOL + apfs.kext),
+/System/Volumes/Data carries MNTK_SYSTEM | MNTK_SYSTEMDATA, both the
+upper and covered lower root mounts carry MNTK_SYSTEM and MNT_ROOTFS,
+ATTR_VOL_CAPABILITIES reports VOL_CAP_FMT_VOL_GROUPS, and the System and
+Data AppleAPFSVolume IORegistry nodes carry RoleValue (0x0001 / 0x0040),
+Role ("System" / "Data"), and a shared VolGroupUUID (Data volume UUID).
+Additionally, in a single-container APFS volume group, apfs.kext's
+VFS_VGET dispatches across the paired System and Data volumes because
+CoreFoundation (CFURLCreateFileReferenceURL / CFURLCreateFilePathURL)
+resolves all volume-group file references (file:///.file/id=<vg>.<ino>)
+against the Data volume's fsid.
+
+Because our boot SystemOS and Data volumes are created in two separate
+containers, advertising VOL_CAP_FMT_VOL_GROUPS alone causes Data's
+VFS_VGET to return ENOENT for System volume file IDs (returning NULL
+from CFURLCopyFileSystemPath and crashing CoreText/Terminal.app during
+local font registration) and resolves ino 2 ('/') to '/System/Volumes/Data'.
+
+Add a self-contained XNU patch and an ASan/UBSan C11 host test sharing
+the VFS and IOKit pure policy headers (bsd/vfs/k27_volgroup_policy.h and
+iokit/bsddev/k27_apfs_volgroup_policy.h):
+- Mark /System/Volumes/Data as MNTK_SYSTEM | MNTK_SYSTEMDATA and both the
+  upper root mount and covered lower sealed-OS root mount as MNTK_SYSTEM
+  in native_owner_data_prepare(), register the paired root/Data volfs
+  IDs, and pair their APFS volume UUIDs.
+- Apply virt_union_visflags() MNT_ROOTFS to ATTR_VOL_MOUNTFLAGS and set
+  VOL_CAP_FMT_VOL_GROUPS in getvolattrlist() for the paired boot volumes.
+- Mirror single-container APFS volume-group VFS_VGET dispatch in
+  vnode_getfromid() and vfs_getrealpath_with_vp() when !realfsid:
+  redirect Data ino 2 to the System root ('/') and fall back once to the
+  peer boot volume after ENOENT only for that peer's namespace (System
+  >= 0x0FFFFFFF00000000, Data >= 16 && < 0x0FFFFFFF00000000), preventing
+  a stale Data inode from resolving to an unrelated System file, while
+  preserving FSOPT_ISREALFSID isolation.
+- Synchronously look up the mounted System and Data AppleAPFSVolume nodes
+  via IOService::copyMatchingService() in IOKitBSDInit.cpp and populate
+  RoleValue/Role and VolGroupUUID only when absent, empty, or zero/nil.
+
+Fixes #93
+
+Co-Authored-By: Gemini 4 Neon <noreply@google.com>
+---
+ bsd/kern/kern_exec.c                    |  28 ++++++
+ bsd/vfs/k27_volgroup_policy.h           | 113 ++++++++++++++++++++++++
+ bsd/vfs/vfs_attrlist.c                  |  11 ++-
+ bsd/vfs/vfs_lookup.c                    |  37 +++++++-
+ bsd/vfs/vfs_subr.c                      |  31 +++++++
+ bsd/vfs/vfs_syscalls.c                  |  40 +++++++--
+ iokit/bsddev/IOKitBSDInit.cpp           |  68 ++++++++++++++
+ iokit/bsddev/k27_apfs_volgroup_policy.h |  51 +++++++++++
+ 8 files changed, 368 insertions(+), 11 deletions(-)
+ create mode 100644 bsd/vfs/k27_volgroup_policy.h
+ create mode 100644 iokit/bsddev/k27_apfs_volgroup_policy.h
+
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 37d567f..9eb2433 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8591,6 +8591,9 @@ done:
+ 	    native_project_refused, error);
+ }
+
++extern void native_pair_boot_apfs_volgroup(const char *sys_uuid, const char *data_uuid);
++extern void k27_register_boot_volgroup_fsids(int sys_volfsid, int data_volfsid);
++
+ static int
+ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+ {
+@@ -8649,6 +8652,31 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+ 	if (actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
+ 	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
+ 	if (!error) native_owner_data_stage = 4;
++	if (!error) {
++		/* Match stock macOS ROSV startup (vfs_syscalls.c KERNEL_MOUNT_DATAVOL + APFS):
++		 * mark /System/Volumes/Data as MNTK_SYSTEM | MNTK_SYSTEMDATA (exposing
++		 * MNT_EXT_ROOT_DATA_VOL and P_VFS_IOPOLICY_STATFS_NO_DATA_VOLUME), mark both
++		 * the upper root mount and covered lower sealed-OS root mount MNTK_SYSTEM, and
++		 * populate missing AppleAPFSVolume RoleValue/Role/VolGroupUUID IORegistry
++		 * properties when the two boot containers carry no on-disk role or group UUID. */
++		vfs_setmntsystem(data_mount);
++		vfs_setmntsystemdata(data_mount);
++		if (rootvnode != NULLVP && rootvnode->v_mount != NULL) {
++			mount_t root_mp = rootvnode->v_mount;
++			vfs_setmntsystem(root_mp);
++			if (root_mp->mnt_vnodecovered != NULLVP && root_mp->mnt_vnodecovered->v_mount != NULL) {
++				vfs_setmntsystem(root_mp->mnt_vnodecovered->v_mount);
++			}
++			k27_register_boot_volgroup_fsids(
++				vfs_statfs(root_mp)->f_fsid.val[0],
++				vfs_statfs(data_mount)->f_fsid.val[0]);
++			uuid_string_t sys_uuid_str, data_uuid_str;
++			if (native_owner_root_volume_uuid(root_mp, sys_uuid_str) &&
++			    native_owner_root_volume_uuid(data_mount, data_uuid_str)) {
++				native_pair_boot_apfs_volgroup(sys_uuid_str, data_uuid_str);
++			}
++		}
++	}
+ 	if (!error) native_staged_apps_prepare(p, scratch);   /* /private/var is still the OS volume's */
+ 	if (!error) native_owner_firmlinks_prepare();
+ 	if (!error) native_gpu_addon_prepare(p, scratch);
+diff --git a/bsd/vfs/k27_volgroup_policy.h b/bsd/vfs/k27_volgroup_policy.h
+new file mode 100644
+index 0000000..37989a6
+--- /dev/null
++++ b/bsd/vfs/k27_volgroup_policy.h
+@@ -0,0 +1,112 @@
++/* SPDX-License-Identifier: APSL-2.0 */
++/*
++ * Pure policy helpers for the paired boot volume group in VFS: volume
++ * attributes (bsd/vfs/vfs_attrlist.c) and cross-volume file-ID dispatch
++ * (vnode_getfromid() in bsd/vfs/vfs_syscalls.c, vfs_getrealpath_with_vp()
++ * in bsd/vfs/vfs_lookup.c, registration state in bsd/vfs/vfs_subr.c).
++ * Kept header-only so XNU and host unit tests compile and exercise the
++ * exact same logic.
++ */
++#ifndef _VFS_K27_VOLGROUP_POLICY_H_
++#define _VFS_K27_VOLGROUP_POLICY_H_
++
++#include <stdint.h>
++
++/*
++ * APFS object-ID namespaces inside a volume group. Apple's sealed System
++ * volume hands out file IDs at or above SYSTEM_OBJ_ID_MARK, so they never
++ * collide with the Data volume's user IDs (APFS_MIN_USER_INO_NUM and up).
++ */
++#define K27_APFS_SYSTEM_OBJ_ID_MARK  0x0fffffff00000000ULL
++#define K27_APFS_MIN_USER_INO_NUM    16ULL
++#define K27_APFS_ROOT_DIR_INO_NUM    2ULL
++
++static inline uint32_t
++k27_volattr_mountflags(uint32_t mnt_flag, uint32_t visflags, uint32_t mnt_rootfs)
++{
++	return mnt_flag | (visflags & mnt_rootfs);
++}
++
++static inline int
++k27_volattr_has_boot_volgroup(uint32_t mnt_kern_flag, uint32_t visflags,
++    uint32_t mnt_rootfs, uint32_t mntk_system, uint32_t mntk_systemdata)
++{
++	return ((mnt_kern_flag & mntk_systemdata) != 0) ||
++	       (((visflags & mnt_rootfs) != 0) && ((mnt_kern_flag & mntk_system) != 0));
++}
++
++static inline int
++k27_volgroup_can_pair_volfsids(int sys_volfsid, int data_volfsid)
++{
++	return sys_volfsid > 0 && data_volfsid > 0 && sys_volfsid != data_volfsid;
++}
++
++/* Both paired volfs IDs in one word, so a reader sees one consistent pair. */
++static inline uint64_t
++k27_volgroup_pack_volfsids(int sys_volfsid, int data_volfsid)
++{
++	return ((uint64_t)(uint32_t)sys_volfsid << 32) | (uint64_t)(uint32_t)data_volfsid;
++}
++
++static inline int
++k27_volgroup_packed_sys(uint64_t packed)
++{
++	return (int)(uint32_t)(packed >> 32);
++}
++
++static inline int
++k27_volgroup_packed_data(uint64_t packed)
++{
++	return (int)(uint32_t)packed;
++}
++
++/*
++ * Pre-lookup redirect: in a single-container APFS volume group the group's
++ * root (file ID 2 looked up through the Data volume) is the System root.
++ * With System and Data in separate containers, send Data's file ID 2 to the
++ * System root when !realfsid, so file:///.file/id=<vg>.2 resolves to '/';
++ * FSOPT_ISREALFSID keeps the Data root.
++ */
++static inline int
++k27_volgroup_redirect_volfsid(int volfs_id, uint64_t objid, int realfsid,
++    int sys_volfsid, int data_volfsid)
++{
++	if (realfsid != 0 || objid != K27_APFS_ROOT_DIR_INO_NUM ||
++	    !k27_volgroup_can_pair_volfsids(sys_volfsid, data_volfsid)) {
++		return 0;
++	}
++	return volfs_id == data_volfsid ? sys_volfsid : 0;
++}
++
++/*
++ * Post-ENOENT peer fallback: CoreFoundation resolves every volume-group file
++ * reference (file:///.file/id=<vg>.<ino>) through the Data volume's fsid and
++ * relies on APFS to dispatch a System file ID to the System volume. With two
++ * containers that dispatch is ours: when !realfsid, cross once to the peer
++ * boot volume, and only for a file ID in the peer's namespace, so a stale
++ * Data ID can never land on an unrelated System file (or the reverse).
++ */
++static inline int
++k27_volgroup_fallback_volfsid(int volfs_id, uint64_t objid, int realfsid,
++    int tried_peer, int sys_volfsid, int data_volfsid)
++{
++	if (realfsid != 0 || tried_peer != 0 ||
++	    !k27_volgroup_can_pair_volfsids(sys_volfsid, data_volfsid)) {
++		return 0;
++	}
++	if (volfs_id == data_volfsid && objid >= K27_APFS_SYSTEM_OBJ_ID_MARK) {
++		return sys_volfsid;
++	}
++	if (volfs_id == sys_volfsid && objid >= K27_APFS_MIN_USER_INO_NUM &&
++	    objid < K27_APFS_SYSTEM_OBJ_ID_MARK) {
++		return data_volfsid;
++	}
++	return 0;
++}
++
++#ifdef KERNEL
++extern void k27_register_boot_volgroup_fsids(int sys_volfsid, int data_volfsid);
++extern int k27_boot_volgroup_redirect_volfsid(int volfs_id, uint64_t objid, int realfsid);
++extern int k27_boot_volgroup_fallback_volfsid(int volfs_id, uint64_t objid, int realfsid, int tried_peer);
++#endif
++#endif /* _VFS_K27_VOLGROUP_POLICY_H_ */
+diff --git a/bsd/vfs/vfs_attrlist.c b/bsd/vfs/vfs_attrlist.c
+index 7233e77..120dc97 100644
+--- a/bsd/vfs/vfs_attrlist.c
++++ b/bsd/vfs/vfs_attrlist.c
+@@ -237,7 +237,10 @@ attrlist_pack_variable(struct _attrlist_buf *ab, const void *source, ssize_t cou
+ 	attrlist_pack_variable2(ab, source, count, NULL, 0);
+ }
+
++#include "k27_volgroup_policy.h"
++
+ extern mount_t virt_union_top(mount_t mp);
++extern uint32_t virt_union_visflags(mount_t mp);
+
+ /*
+  * Attempt to pack a string. This is a special case of a variable width attribute.
+@@ -1583,7 +1586,7 @@ getvolattrlist(vfs_context_t ctx, vnode_t vp, struct attrlist *alp,
+ 		ab.actual.volattr |= ATTR_VOL_NAME;
+ 	}
+ 	if (alp->volattr & ATTR_VOL_MOUNTFLAGS) {
+-		ATTR_PACK_CAST(&ab, uint32_t, mnt->mnt_flag);
++		ATTR_PACK_CAST(&ab, uint32_t, k27_volattr_mountflags(mnt->mnt_flag, virt_union_visflags(mnt), MNT_ROOTFS));
+ 		ab.actual.volattr |= ATTR_VOL_MOUNTFLAGS;
+ 	}
+ 	if (alp->volattr & ATTR_VOL_MOUNTEDDEVICE) {
+@@ -1626,6 +1629,12 @@ getvolattrlist(vfs_context_t ctx, vnode_t vp, struct attrlist *alp,
+ 		vs.f_capabilities.capabilities[VOL_CAPABILITIES_INTERFACES] |= VOL_CAP_INT_USERACCESS;
+ 		vs.f_capabilities.valid[VOL_CAPABILITIES_INTERFACES] |= VOL_CAP_INT_USERACCESS;
+
++		if (k27_volattr_has_boot_volgroup(mnt->mnt_kern_flag, virt_union_visflags(mnt),
++		    MNT_ROOTFS, MNTK_SYSTEM, MNTK_SYSTEMDATA)) {
++			vs.f_capabilities.capabilities[VOL_CAPABILITIES_FORMAT] |= VOL_CAP_FMT_VOL_GROUPS;
++			vs.f_capabilities.valid[VOL_CAPABILITIES_FORMAT] |= VOL_CAP_FMT_VOL_GROUPS;
++		}
++
+ 		ATTR_PACK(&ab, vs.f_capabilities);
+ 		ab.actual.volattr |= ATTR_VOL_CAPABILITIES;
+ 	}
+diff --git a/bsd/vfs/vfs_lookup.c b/bsd/vfs/vfs_lookup.c
+index 1576e83..fcdfa1d 100644
+--- a/bsd/vfs/vfs_lookup.c
++++ b/bsd/vfs/vfs_lookup.c
+@@ -108,6 +108,7 @@
+
+
+ #if CONFIG_VOLFS
++#include "k27_volgroup_policy.h"
+ __static_testable int vfs_getrealpath_with_vp(const char * path, char * realpath, size_t bufsize, vfs_context_t ctx, vnode_t *volfs_vpp);
+ #define MAX_VOLFS_RESTARTS 5
+ #endif
+@@ -2580,7 +2581,10 @@ vfs_getrealpath_with_vp(const char * path, char * realpath, size_t bufsize, vfs_
+ 	if (id > INT_MAX) {
+ 		return ENOENT;
+ 	}
+-	mp = mount_lookupby_volfsid((int)id, 1);
++	int active_volfs_id = (int)id;
++	int tried_volgroup_peer = 0;
++
++	mp = mount_lookupby_volfsid(active_volfs_id, 1);
+ 	if (mp == NULL) {
+ 		return EINVAL;  /* unexpected failure */
+ 	}
+@@ -2593,9 +2597,24 @@ vfs_getrealpath_with_vp(const char * path, char * realpath, size_t bufsize, vfs_
+ 		ino = strtouq(str, &str, 10);
+ 	}
+
+-#if CONFIG_UNION_MOUNTS
++	{
++		int redirect_id = k27_boot_volgroup_redirect_volfsid(active_volfs_id, (uint64_t)ino, 0);
++		if (redirect_id != 0) {
++			vfs_unbusy(mp);
++			mp = mount_lookupby_volfsid(redirect_id, 1);
++			if (mp == NULL) {
++				mp = mount_lookupby_volfsid(active_volfs_id, 1);
++				if (mp == NULL) {
++					return EINVAL;
++				}
++			} else {
++				active_volfs_id = redirect_id;
++			}
++			tried_volgroup_peer = 1;
++		}
++	}
++
+ unionget:
+-#endif /* CONFIG_UNION_MOUNTS */
+ 	/* Get the target vnode. */
+ 	if (ino == 2) {
+ 		struct vfs_attr vfsattr;
+@@ -2639,6 +2658,18 @@ unionget:
+ #else
+ 	vfs_unbusy(mp);
+ #endif /* CONFIG_UNION_MOUNTS */
++
++	if (error == ENOENT && !tried_volgroup_peer) {
++		int peer_id = k27_boot_volgroup_fallback_volfsid(active_volfs_id, ino, 0, tried_volgroup_peer);
++		if (peer_id != 0) {
++			tried_volgroup_peer = 1;
++			active_volfs_id = peer_id;
++			mp = mount_lookupby_volfsid(active_volfs_id, 1);
++			if (mp != NULL) {
++				goto unionget;
++			}
++		}
++	}
+ 	if (error) {
+ 		goto out;
+ 	}
+diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
+index 9cec12f..1a68b93 100644
+--- a/bsd/vfs/vfs_subr.c
++++ b/bsd/vfs/vfs_subr.c
+@@ -13574,3 +13574,34 @@ virt_union_visflags(mount_t mp)
+ 	}
+ 	return flags;
+ }
++
++#include "k27_volgroup_policy.h"
++
++/* The paired boot System/Data volfs IDs (k27_volgroup_pack_volfsids), 0 until paired. */
++static uint64_t k27_boot_volgroup_volfsids = 0;
++
++void
++k27_register_boot_volgroup_fsids(int sys_volfsid, int data_volfsid)
++{
++	if (!k27_volgroup_can_pair_volfsids(sys_volfsid, data_volfsid)) {
++		return;
++	}
++	__atomic_store_n(&k27_boot_volgroup_volfsids,
++	    k27_volgroup_pack_volfsids(sys_volfsid, data_volfsid), __ATOMIC_RELEASE);
++}
++
++int
++k27_boot_volgroup_redirect_volfsid(int volfs_id, uint64_t objid, int realfsid)
++{
++	uint64_t ids = __atomic_load_n(&k27_boot_volgroup_volfsids, __ATOMIC_ACQUIRE);
++	return k27_volgroup_redirect_volfsid(volfs_id, objid, realfsid,
++	           k27_volgroup_packed_sys(ids), k27_volgroup_packed_data(ids));
++}
++
++int
++k27_boot_volgroup_fallback_volfsid(int volfs_id, uint64_t objid, int realfsid, int tried_peer)
++{
++	uint64_t ids = __atomic_load_n(&k27_boot_volgroup_volfsids, __ATOMIC_ACQUIRE);
++	return k27_volgroup_fallback_volfsid(volfs_id, objid, realfsid, tried_peer,
++	           k27_volgroup_packed_sys(ids), k27_volgroup_packed_data(ids));
++}
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 25dad3f..99e79de 100644
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -3719,6 +3719,8 @@ quotactl(__unused proc_t p, __unused struct quotactl_args *uap, __unused int32_t
+ }
+ #endif /* QUOTA */
+
++#include "k27_volgroup_policy.h"
++
+ extern mount_t virt_union_top(mount_t mp);
+ extern uint32_t virt_union_visflags(mount_t mp);
+
+@@ -4341,15 +4343,27 @@ vnode_getfromid(int volfs_id, uint64_t objid, vfs_context_t ctx, int realfsid, v
+ 	int error = 0;
+ 	vnode_t vp = NULLVP;
+ 	struct mount *mp = NULL;
++	int active_volfs_id = volfs_id;
++	int tried_volgroup_peer = 0;
++	int redirect_id = k27_boot_volgroup_redirect_volfsid(volfs_id, objid, realfsid);
+
+-	if ((mp = mount_lookupby_volfsid(volfs_id, 1)) == NULL) {
+-		error = ENOTSUP; /* unexpected failure */
+-		return ENOTSUP;
++	if (redirect_id != 0) {
++		active_volfs_id = redirect_id;
++		tried_volgroup_peer = 1;
++	}
++
++	if ((mp = mount_lookupby_volfsid(active_volfs_id, 1)) == NULL) {
++		if (redirect_id != 0) {
++			active_volfs_id = volfs_id;
++			mp = mount_lookupby_volfsid(active_volfs_id, 1);
++		}
++		if (mp == NULL) {
++			error = ENOTSUP; /* unexpected failure */
++			return ENOTSUP;
++		}
+ 	}
+
+-#if CONFIG_UNION_MOUNTS
+ unionget:
+-#endif /* CONFIG_UNION_MOUNTS */
+ 	if (objid == 2) {
+ 		struct vfs_attr vfsattr;
+ 		int use_vfs_root = TRUE;
+@@ -4375,7 +4389,7 @@ unionget:
+ 	}
+
+ #if CONFIG_UNION_MOUNTS
+-	if (error == ENOENT && (mp->mnt_flag & MNT_UNION)) {
++	if (error == ENOENT && (mp->mnt_flag & MNT_UNION) && mp->mnt_vnodecovered != NULLVP) {
+ 		/*
+ 		 * If the fileid isn't found and we're in a union
+ 		 * mount volume, then see if the fileid is in the
+@@ -4384,7 +4398,7 @@ unionget:
+ 		struct mount *tmp = mp;
+ 		mp = vnode_mount(tmp->mnt_vnodecovered);
+ 		vfs_unbusy(tmp);
+-		if (vfs_busy(mp, LK_NOWAIT) == 0) {
++		if (mp != NULL && vfs_busy(mp, LK_NOWAIT) == 0) {
+ 			goto unionget;
+ 		}
+ 	} else {
+@@ -4394,6 +4408,18 @@ unionget:
+ 	vfs_unbusy(mp);
+ #endif /* CONFIG_UNION_MOUNTS */
+
++	if (error == ENOENT && !tried_volgroup_peer) {
++		int peer_id = k27_boot_volgroup_fallback_volfsid(active_volfs_id, objid, realfsid, tried_volgroup_peer);
++		if (peer_id != 0) {
++			tried_volgroup_peer = 1;
++			active_volfs_id = peer_id;
++			mp = mount_lookupby_volfsid(active_volfs_id, 1);
++			if (mp != NULL) {
++				goto unionget;
++			}
++		}
++	}
++
+ 	if (!error) {
+ 		*vpp = vp;
+ 	}
+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
+index b74a093..88e59dc 100644
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -2024,3 +2024,71 @@ done:
+ 	return found;
+ }
+ #endif
++
++#if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
++#include "k27_apfs_volgroup_policy.h"
++
++static void
++native_set_apfs_volgroup_props(const char *vol_uuid, const char *group_uuid,
++    uint32_t role_value, const char *role_name)
++{
++	OSDictionary *match = IOService::serviceMatching("AppleAPFSVolume");
++	OSDictionary *properties = OSDictionary::withCapacity(1);
++	OSString *value = OSString::withCString(vol_uuid);
++
++	if (match == NULL || properties == NULL || value == NULL ||
++	    !properties->setObject("UUID", value) ||
++	    !match->setObject(gIOPropertyMatchKey, properties)) {
++		IOLog("native_pair_boot_apfs_volgroup: failed to build match dict for %s\n", vol_uuid);
++		goto done;
++	}
++	{
++		/* Both boot volumes are already mounted before this runs; lookup synchronously. */
++		IOService *vol = IOService::copyMatchingService(match);
++		if (vol == NULL) {
++			IOLog("native_pair_boot_apfs_volgroup: AppleAPFSVolume %s not found\n", vol_uuid);
++			goto done;
++		}
++		OSObject *role_obj = vol->copyProperty("RoleValue");
++		OSNumber *role_num = OSDynamicCast(OSNumber, role_obj);
++		if (k27_apfs_should_set_role(role_num != NULL,
++		    role_num != NULL ? role_num->unsigned32BitValue() : 0)) {
++			vol->setProperty("RoleValue", role_value, K27_APFS_ROLE_BITS);
++			OSString *rstr = OSString::withCString(role_name);
++			if (rstr != NULL) {
++				const OSObject *items[1] = { rstr };
++				OSArray *rarr = OSArray::withObjects(items, 1);
++				if (rarr != NULL) {
++					vol->setProperty("Role", rarr);
++					rarr->release();
++				}
++				rstr->release();
++			}
++		}
++		OSSafeReleaseNULL(role_obj);
++
++		OSObject *vg_obj = vol->copyProperty("VolGroupUUID");
++		OSString *vg_str = OSDynamicCast(OSString, vg_obj);
++		if (k27_apfs_should_set_volgroup_uuid(
++		    vg_str != NULL ? vg_str->getCStringNoCopy() : NULL)) {
++			vol->setProperty("VolGroupUUID", group_uuid);
++		}
++		OSSafeReleaseNULL(vg_obj);
++		vol->release();
++	}
++done:
++	OSSafeReleaseNULL(value);
++	OSSafeReleaseNULL(properties);
++	OSSafeReleaseNULL(match);
++}
++
++extern "C" void
++native_pair_boot_apfs_volgroup(const char *sys_uuid, const char *data_uuid)
++{
++	if (!k27_apfs_can_pair_uuids(sys_uuid, data_uuid)) {
++		return;
++	}
++	native_set_apfs_volgroup_props(sys_uuid, data_uuid, K27_APFS_VOL_ROLE_SYSTEM, "System");
++	native_set_apfs_volgroup_props(data_uuid, data_uuid, K27_APFS_VOL_ROLE_DATA, "Data");
++}
++#endif
+diff --git a/iokit/bsddev/k27_apfs_volgroup_policy.h b/iokit/bsddev/k27_apfs_volgroup_policy.h
+new file mode 100644
+index 0000000..8ca0df7
+--- /dev/null
++++ b/iokit/bsddev/k27_apfs_volgroup_policy.h
+@@ -0,0 +1,51 @@
++/* SPDX-License-Identifier: APSL-2.0 */
++/*
++ * Pure policy helpers for pairing System and Data AppleAPFSVolume IORegistry
++ * nodes at boot (iokit/bsddev/IOKitBSDInit.cpp). Kept header-only so XNU and
++ * host unit tests compile and exercise the exact same logic.
++ */
++#ifndef _IOKIT_K27_APFS_VOLGROUP_POLICY_H_
++#define _IOKIT_K27_APFS_VOLGROUP_POLICY_H_
++
++#include <stddef.h>
++#include <stdint.h>
++#ifndef KERNEL
++#include <string.h>
++#endif
++
++/*
++ * Apple File System Reference (apfs_superblock_t.apfs_role, uint16_t):
++ *   APFS_VOL_ROLE_NONE   = 0x0000
++ *   APFS_VOL_ROLE_SYSTEM = 0x0001
++ *   APFS_VOL_ROLE_DATA   = 0x0040
++ */
++#define K27_APFS_VOL_ROLE_NONE   0x0000u
++#define K27_APFS_VOL_ROLE_SYSTEM 0x0001u
++#define K27_APFS_VOL_ROLE_DATA   0x0040u
++#define K27_APFS_ROLE_BITS       16u
++#define K27_APFS_NIL_UUID        "00000000-0000-0000-0000-000000000000"
++
++static inline int
++k27_apfs_can_pair_uuids(const char *sys_uuid, const char *data_uuid)
++{
++	return sys_uuid != NULL && data_uuid != NULL &&
++	       sys_uuid[0] != '\0' && data_uuid[0] != '\0' &&
++	       strcmp(sys_uuid, K27_APFS_NIL_UUID) != 0 &&
++	       strcmp(data_uuid, K27_APFS_NIL_UUID) != 0 &&
++	       strcmp(sys_uuid, data_uuid) != 0;
++}
++
++static inline int
++k27_apfs_should_set_role(int has_role, uint32_t role_value)
++{
++	return !has_role || role_value == K27_APFS_VOL_ROLE_NONE;
++}
++
++static inline int
++k27_apfs_should_set_volgroup_uuid(const char *cur_uuid)
++{
++	return cur_uuid == NULL || cur_uuid[0] == '\0' ||
++	       strcmp(cur_uuid, K27_APFS_NIL_UUID) == 0;
++}
++
++#endif /* _IOKIT_K27_APFS_VOLGROUP_POLICY_H_ */
+--
+2.43.0
+

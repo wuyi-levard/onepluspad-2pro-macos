@@ -1546,3 +1546,19 @@ c++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanit
   -isystem "$OUT" -isystem "$OUT/mesa/include" tests/turnip/test_tile_cull_render_area.cpp -o "$OUT/t"
 "$OUT/t"
 '''
+
+[[test]]
+name = "kernel-boot-volgroup"
+paths = [
+  "kernel/patches/xnu-12377.121.6/local/vfs-iokit-expose-paired-boot-volume-group-flags-and-APFS-pro.patch",
+  "tests/kernel/test_boot_volgroup.c",
+]
+run = '''
+git init -q "$OUT/xnu"
+git -C "$OUT/xnu" apply --include=bsd/vfs/k27_volgroup_policy.h \
+  --include=iokit/bsddev/k27_apfs_volgroup_policy.h \
+  "$PWD/kernel/patches/xnu-12377.121.6/local/vfs-iokit-expose-paired-boot-volume-group-flags-and-APFS-pro.patch"
+cc -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+  -I"$OUT/xnu/bsd/vfs" -I"$OUT/xnu/iokit/bsddev" tests/kernel/test_boot_volgroup.c -o "$OUT/t"
+"$OUT/t"
+'''

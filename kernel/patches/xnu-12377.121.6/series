@@ -128,3 +128,4 @@ local/bsd-complete-darwin26-clofork-and-at-syscall-semantics.patch
 local/arm64-validate-PMIC-RTC-count-across-carry-retries.patch
 local/arm64-restore-normal-restart-reason-on-orderly-reboot.patch
 local/vfs-enable-CONFIG_VOLFS-and-traverse-union-mounts-in-volfs.patch
+local/vfs-iokit-expose-paired-boot-volume-group-flags-and-APFS-pro.patch
