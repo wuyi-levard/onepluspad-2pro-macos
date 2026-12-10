@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 namespace erhaipower {
 // Active charging path reported from Supply::Path (values match Supply::Path).
@@ -66,7 +67,8 @@ inline unsigned decodeUsbHvcMenu(const uint32_t *pdos, unsigned count,
 struct PowerValues {
     int64_t percent, fullMah, designMah, rawMah, voltageMv;
     int amperageMa;
-    bool valid, online, charging, full, contractKnown;
+    bool valid, online, charging, full, contractKnown, hasCycleCount;
+    uint32_t cycleCount;
     unsigned toEmpty, toFull;
     uint32_t mv, ma, watts;
     AdapterKind adapterKind;
@@ -133,4 +135,29 @@ inline ReserveView reserve(Reserve &r, const PowerValues &p, uint64_t now) {
     v.remaining = p.charging ? p.toFull : v.external ? 65535 : p.toEmpty;
     return v;
 }
+
+// SM8750/OPLUS charger firmware (linux-sm8750 qcom_battmgr.c:3198-3220, 3805-3888) does not expose a battery
+// serial number; derive a stable 22-character pack serial ("ERHAI-<16 uppercase hex>") from /chosen/unique-chip-id
+// (non-17/18 length so powerd's Apple manufacture-date decoder returns nil). Returns 0 if chipId == 0.
+constexpr size_t kPackSerialBuf = 6 + 16 + 1;
+inline size_t formatPackSerial(uint64_t chipId, char out[kPackSerialBuf]) {
+    if (!chipId) { out[0] = '\0'; return 0; }
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    static constexpr char kPrefix[] = "ERHAI-";
+    for (size_t i = 0; i < 6; ++i) out[i] = kPrefix[i];
+    for (unsigned i = 0; i < 16; ++i)
+        out[6 + i] = kHex[(chipId >> ((15u - i) * 4u)) & 0xfu];
+    out[22] = '\0';
+    return 22;
+}
+
+// Retains the last valid cycle count across transient F_SLOW timeouts/errors and ADSP transport resets.
+struct PackCycles {
+    bool known = false;
+    uint32_t count = 0;
+    bool update(bool has, uint32_t value) {
+        if (has) { count = value; known = true; }
+        return known;
+    }
+};
 }

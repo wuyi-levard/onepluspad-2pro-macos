@@ -376,7 +376,7 @@ static Facts facts(uint64_t now) {
     auto has = [&](int field) { return pagani_bm_has(&b, field) != 0; };
     Facts f;
     Session &s = session;
-    if (has(PbmCycles)) { s.cycles = v[PbmCycles]; s.cyclesKnown = true; }
+    if (has(PbmCycles) && v[PbmCycles] >= 0) { s.cycles = v[PbmCycles]; s.cyclesKnown = true; }
     if (has(PbmAuth) && has(PbmHmac)) { s.auth = v[PbmAuth]; s.hmac = v[PbmHmac]; s.authKnown = true; }
     // qcom_battmgr_buck_read: no voltage, an impossible capacity or the
     // firmware's invalid current is no sample.
@@ -541,7 +541,7 @@ static void pump(uint64_t now) {
         s.awaitingSubscription = false;
     }
     if (now >= s.refresh || !pagani_bm_has(&b, PbmDesign) || !pagani_bm_has(&b, PbmFull)) {
-        bool slow = now >= s.slowRefresh || !pagani_bm_has(&b, PbmDesign) || !pagani_bm_has(&b, PbmFull);
+        bool slow = now >= s.slowRefresh || !pagani_bm_has(&b, PbmDesign) || !pagani_bm_has(&b, PbmFull) || !s.cyclesKnown;
         pagani_bm_refresh(&b, slow);
         // Online, the cell supervisor counts in the vendor's COUNT_TIMELIMIT.
         const bool online = pagani_bm_has(&b, PbmUsbOnline) && b.value[PbmUsbOnline];

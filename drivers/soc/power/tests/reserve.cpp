@@ -4,6 +4,7 @@
 #include "PowerValues.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 using namespace erhaipower;
 
 struct Run {
@@ -127,11 +128,32 @@ static void usbHvcMenu() {
     puts("USB HVC PDO menu PASS");
 }
 
+static void packSerialAndCycles() {
+    char buf[kPackSerialBuf];
+    assert(formatPackSerial(0, buf) == 0 && buf[0] == '\0');
+    const size_t n1 = formatPackSerial(0x00123456789abcdeULL, buf);
+    assert(n1 == 22 && n1 != 17 && n1 != 18);
+    assert(strcmp(buf, "ERHAI-00123456789ABCDE") == 0);
+    const size_t n2 = formatPackSerial(0xfedcba9876543210ULL, buf);
+    assert(n2 == 22 && strcmp(buf, "ERHAI-FEDCBA9876543210") == 0);
+
+    PackCycles c;
+    assert(!c.known && c.count == 0);
+    assert(!c.update(false, 99) && !c.known);
+    assert(c.update(true, 0) && c.known && c.count == 0);
+    assert(c.update(true, 3) && c.known && c.count == 3);
+    // Transient slow-cycle dropout retains last known cycle count.
+    assert(c.update(false, 0) && c.known && c.count == 3);
+    assert(c.update(true, 4) && c.known && c.count == 4);
+    puts("pack serial and cycle latch PASS");
+}
+
 int main() {
     onBattery();
     weakSource();
     plugAtCritical();
     firmwareTimeRemaining();
     usbHvcMenu();
+    packSerialAndCycles();
     return 0;
 }

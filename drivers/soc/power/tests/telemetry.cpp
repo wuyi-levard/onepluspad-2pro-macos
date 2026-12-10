@@ -247,6 +247,46 @@ static void testBasePaths() {
     puts("base paths: PD, PD PPS, SUPERVOOC tail, QC, USB DCP, USB CDP, USB-C, USB, weak port, clamping");
 }
 
+static void testCycleCount() {
+    const uint64_t now = 10000;
+    PianoChargeContract c = {};
+    ChargeView view;
+    view.modelKnown = true;
+    view.online = false;
+
+    // PbmCycles not yet valid.
+    {
+        PbmState b = makeBattery(3900000, 1500000, false);
+        PowerValues p = mapPower(b, c, view, now);
+        assert(p.valid && !p.hasCycleCount && p.cycleCount == 0);
+    }
+    // PbmCycles valid and zero (new pack).
+    {
+        PbmState b = makeBattery(3900000, 1500000, false);
+        b.value[PbmCycles] = 0;
+        b.valid |= pagani_bm_bit(PbmCycles);
+        PowerValues p = mapPower(b, c, view, now);
+        assert(p.valid && p.hasCycleCount && p.cycleCount == 0);
+    }
+    // PbmCycles valid positive.
+    {
+        PbmState b = makeBattery(3900000, 1500000, false);
+        b.value[PbmCycles] = 3;
+        b.valid |= pagani_bm_bit(PbmCycles);
+        PowerValues p = mapPower(b, c, view, now);
+        assert(p.valid && p.hasCycleCount && p.cycleCount == 3);
+    }
+    // Negative sentinel rejected.
+    {
+        PbmState b = makeBattery(3900000, 1500000, false);
+        b.value[PbmCycles] = -1;
+        b.valid |= pagani_bm_bit(PbmCycles);
+        PowerValues p = mapPower(b, c, view, now);
+        assert(p.valid && !p.hasCycleCount && p.cycleCount == 0);
+    }
+    puts("cycle count mapping: absent, zero, positive, negative sentinel rejected");
+}
+
 int main() {
     testOffline();
     testSupervoocPump();
@@ -254,5 +294,6 @@ int main() {
     testFixed9Pd();
     testQc9();
     testBasePaths();
+    testCycleCount();
     return 0;
 }
