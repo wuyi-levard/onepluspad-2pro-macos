@@ -208,7 +208,7 @@ struct Board {
   std::function<void(uint32_t addr)> aupHook;                   // on every AUP with the latched WM image address (>> 8)
   bool mm1On = false;
   // The tablet's rules (tabletC1/tabletC3): an MCLK RCG on the XO has a root and its branch runs only while GCC's camera XO branch
-  // is enabled (inferred from c2r/c2f, 2026-11-12); a BUF_DONE set at once at stream-on, before any frame (a stale bit).
+  // is enabled; a BUF_DONE set at once at stream-on, before any frame (a stale bit).
   bool mclkNeedsCameraXo = false, mclkNeedsTitan = false, staleBufDoneAtStart = false, staleSeen = false, bufDoneAtRdiStart = false;
   unsigned smmuStores = 0;
   // The order of the power-down's events (the teardown check): "wm off", "rdi stop", "smmu sync", "camnoc off", "hf axi off",
@@ -649,8 +649,7 @@ struct Board {
     default: return 0;
     }
   }
-  // An MCLK runs from the XO only with GCC's camera XO (mclkNeedsCameraXo: c2f) and TITAN_TOP up (mclkNeedsTitan: c2fx of
-  // 2026-11-13, the minimal path with the camera XO on, did not run MCLK4; c3f's path with TITAN_TOP and CAMCC's domains did).
+  // An MCLK runs from the XO only with GCC's camera XO (mclkNeedsCameraXo) and TITAN_TOP up (mclkNeedsTitan).
   bool mclkXo() const
   {
     return (!mclkNeedsCameraXo || (v(kGcc + kGccCameraXo) & kCbcrEnable)) && (!mclkNeedsTitan || titan());

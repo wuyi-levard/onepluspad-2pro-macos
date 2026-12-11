@@ -3,7 +3,7 @@
 // Sm8750Dp D6: the macOS-side probe of an external display, with no DP code and no hardware. NativeGopDisplay publishes a second
 // IOMobileFramebuffer instance on its own AppleParavirtGPU nub (DisplayPortCount 2), backed by a RAM surface instead of the panel's
 // boot framebuffer, that starts disconnected and is hot-plugged on a timer: does WindowServer extend the desktop onto it?
-// (docs/drivers/displayport.md D6, section 4.5.) This header is the part both kexts share, portable and host-tested
+// This header is the part both kexts share, portable and host-tested
 // (tests/dp_host.cpp): the boot arguments into one configuration, and the plug schedule. NativeGopDisplay includes it (as it includes
 // PianoDpu's flip request); Sm8750Dp includes it to log the D6 configuration with its own lines.
 //

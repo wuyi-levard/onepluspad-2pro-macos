@@ -7,7 +7,7 @@
 // behaviour of the Ubuntu piano kernel's qcom_geni_serial.c, qcom-geni-se.c and geni-se.h (GPL-2.0, read as the specification
 // only: register offsets, bit positions and the order of operations are facts; nothing is copied).
 //
-// Level 1's rules (docs/drivers/bluetooth.md section 8.1):
+// Level 1's rules:
 //   always       GCC (the QUP2 vote word, the five branch CBCRs, the SE6 RCG and its DFS table) and TLMM (the UART's four pins,
 //                WLAN_EN, SW_CTRL): always-on blocks
 //   SE clocked   (the five branches running; an AHB branch under hardware gating counts only with sm8750-bt-hwcg=1 and its vote

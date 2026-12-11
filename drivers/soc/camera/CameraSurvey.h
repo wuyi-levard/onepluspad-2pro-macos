@@ -57,8 +57,8 @@ struct SurveyOptions {
 // ------------------------------------------------------------------------------------------------------------- decoders
 inline bool branchRunning(uint32_t cbcr) { return !(cbcr & kCbcrClkOff); }
 inline bool branchEnabled(uint32_t cbcr) { return (cbcr & kCbcrEnable) != 0; }
-// A GCC branch with hardware clock gating (HW_CTL, bit 1) reads CLK_OFF set while idle even when enabled (the tablet's camera and
-// MCLK-controller AHB branches, c1 2026-11-12: 0x88000002 off; the display's 0x88000003 enabled and idle, dpu.md §2): Linux's rule
+// A GCC branch with hardware clock gating (HW_CTL, bit 1) reads CLK_OFF set while idle even when enabled (the camera and
+// MCLK-controller AHB branches read 0x88000002 off, the display's 0x88000003 enabled and idle): Linux's rule
 // (clk-branch.c skips the halt check in hardware gating mode) counts it on when enabled; otherwise a branch is on when CLK_OFF is clear.
 inline bool branchHwGated(uint32_t cbcr) { return (cbcr & kCbcrHwCtl) != 0; }
 inline bool gccClockOn(uint32_t cbcr) { return branchRunning(cbcr) || (branchEnabled(cbcr) && branchHwGated(cbcr)); }

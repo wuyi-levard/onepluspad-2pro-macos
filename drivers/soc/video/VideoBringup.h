@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro commit 3365412ecd7bfe63fd7a7c83e309a25c8bec6119
-// Sm8750Video levels 2-4 (the ladder's V1-V3, docs/drivers/video.md sections 8 and 12) as one portable sequence over the owner's Hw:
+// Sm8750Video levels 2-4 (the ladder's V1-V3) as one portable sequence over the owner's Hw:
 //   sm8750-video=2  V1: N power cycles (sm8750-video-cycles, default 1; the test plan's 20): on (VideoPower.h), the level 1 readout
 //                  with the gate open and its verdict, hold (sm8750-video-hold-ms), off; every cycle must pass
 //   sm8750-video=3  V2: N cycles of on, the firmware (VideoFirmware.h: the pinned file, PAS 9, MP_VIDEO_VAR), hold, PAS
@@ -58,7 +58,7 @@ struct Dma {
   uint64_t *arenaPages = nullptr; // CPU metadata owned with the prepared buffers, not KC static __DATA
 };
 
-// "Off 1.5 s after the last frame" (docs/drivers/video.md section 4.5): the collapse decision, from the last activity.
+// "Off 1.5 s after the last frame": the collapse decision, from the last activity.
 struct IdleClock {
   uint64_t lastUs = 0;
   uint32_t delayMs = kIdleCollapseMs;

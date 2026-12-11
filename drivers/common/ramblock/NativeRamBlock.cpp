@@ -37,7 +37,7 @@
 #include <IOKit/storage/IOStorage.h>
 #include "PowerHold.h"
 #include "../block-io/BlockIOQueue.h"
-#include <PianoPowerContract.h>   // UniXNU-piano: the Data disk's part of a system sleep (native-ufs-suspend=1, PowerHold.h)
+#include <PianoPowerContract.h>   // The Data disk's part of a system sleep (native-ufs-suspend=1, PowerHold.h)
 
 extern "C" {
 extern unsigned long gPhysBase, gPhysSize;
@@ -68,7 +68,7 @@ unsigned native_ufs_store_gpt_check(void);
 // Unmap of the direct disk's freed pages (DirectUnmap.h): the UFS side's probe and command (NativeUfs, RootUnmap.h).
 int native_ufs_store_unmap_open(uint64_t, uint32_t *, const char **);
 int native_ufs_store_unmap(uint64_t, uint64_t);
-// UniXNU-piano (NativeUfs, native-ufs-suspend=1): the Data disk's power parent (nullptr: no part in a system sleep), and the veto a
+// NativeUfs (native-ufs-suspend=1): the Data disk's power parent (nullptr: no part in a system sleep), and the veto a
 // failed store sync sends it (its suspend then leaves the link up).
 IOService *native_ufs_power_parent(void);
 void native_ufs_power_veto(const char *who);
@@ -87,7 +87,7 @@ volatile uint64_t native_data_persist_unmap_calls = 0, native_data_persist_unmap
                   native_data_persist_unmap_failures = 0;
 }
 
-// UniXNU-piano (2026-11-11, docs/forensics-2026-11-11.md): native-ram-trace=1 prints a short console line before and after each step
+// native-ram-trace=1 prints a short console line before and after each step
 // of the Data store's set-up: the waits for IOBSD and for NativeUfs's root layout, the GPT check, the window, the header and bitmap
 // I/O, the cache syncs, the disk's registration. Each line carries the milliseconds since the publish thread started, so a set-up
 // that stops names the step it stopped in and how long the steps before it took. Without the argument nothing is printed and the
@@ -210,10 +210,10 @@ class NativeRamBlock : public IOBlockStorageDevice {
   bool online = false;
   RamSparseDisk sparse = {};
   // A disk above 2 GiB keeps only the nonzero pages of its seed (SeedDisk.h), in memory proportional to the content, and is served by the
-  // direct (store-backed) path when the persistent store is open read-write; otherwise (UniXNU-piano) by the volatile disk below.
+  // direct (store-backed) path when the persistent store is open read-write; otherwise by the volatile disk below.
   SeedDisk big = {};
   bool isBig = false;
-  // UniXNU-piano: the volatile disk of a large seed (VolatileDisk.h), set up by attachStore whenever the store is not open read-write.
+  // The volatile disk of a large seed (VolatileDisk.h), set up by attachStore whenever the store is not open read-write.
   // Its pages come from `pool` (VolatilePool.h), which a refill thread fills in chunks (2 MiB, smaller ones when those fail) and which
   // takes the boot reservation (data-volatile-reserve-mib) at once; the I/O path never allocates.
   VolatileDisk vol = {};
@@ -231,11 +231,11 @@ class NativeRamBlock : public IOBlockStorageDevice {
     // past it sends chunks into the shared range, where a failed contiguous allocation leaks gobbled pages (0065, bringup-debugging.md §6).
     return pages < 65536 ? 65536 : pages > 524288 ? 524288 : pages;   // 256 MiB .. 2 GiB
   }
-  // The boot reservation, taken by the refill thread as soon as the disk is set up, before the GPU and the desktop take memory and
-  // the kernel's address ranges (2026-11-12: at 1080 MiB held no 2 MiB was left in the range IOMallocAligned uses). Default a sixth of
-  // the memory this kernel manages, at most 2 GiB and the budget: 2 GiB with the 13 GiB window, 1365 MiB with 8 GiB; the two desktop
-  // sessions of 2026-11-12 peaked at 1080 and 1552 MiB held. Its pages are wired for the whole boot. Past it the pool grows as Data
-  // is written, from kmem's private data range first (not the GPU's) and smaller chunks when 2 MiB fail.
+  // The boot reservation, taken by the refill thread as soon as the disk is set up, before the GPU and the desktop fragment the
+  // kernel's address ranges (at 1080 MiB held no 2 MiB was left in the range IOMallocAligned uses). Default a sixth of the memory
+  // this kernel manages, at most 2 GiB and the budget; desktop sessions peak at 1.1-1.6 GiB held. Its pages are wired for the whole
+  // boot. Past it the pool grows as Data is written, from kmem's private data range first (not the GPU's) and smaller chunks when 2
+  // MiB fail.
   // data-volatile-reserve-mib=N: N MiB (up to the budget; 0: none, the pool grows from the start).
   static uint64_t volatileReservePages(uint64_t budget) {
     uint64_t pages = gPhysSize / 6 / 4096;
@@ -268,7 +268,7 @@ class NativeRamBlock : public IOBlockStorageDevice {
   uint8_t *overlayBits = nullptr, *overlayDirty = nullptr, *stage = nullptr;   // stage: kStagePages pages, one write or read run
   static constexpr uint32_t kStagePages = 32;
   bool storeAttached = false;
-  // UniXNU-piano: a system sleep (native-ufs-suspend=1): off syncs the store and holds new requests, on releases them (PowerHold.h).
+  // A system sleep (native-ufs-suspend=1): off syncs the store and holds new requests, on releases them (PowerHold.h).
   DataPowerHold power;
   bool pmInitialized = false, powerJoined = false, powerSeenOn = false;   // powerSeenOn: the first on came (an off before it is no system sleep)
   uint64_t powerWaits = 0;
@@ -648,7 +648,7 @@ class NativeRamBlock : public IOBlockStorageDevice {
   void storeUnmapOpen();
   void storeUnmapStatus();
   struct StoreOps {
-    // UniXNU-piano: the set-up's calls get native-ram-trace=1's lines (attachStore sets traceBitmap to the bitmap's size); 0: none.
+    // The set-up's calls get native-ram-trace=1's lines (attachStore sets traceBitmap to the bitmap's size); 0: none.
     uint64_t traceBitmap = 0;
     bool read(uint64_t b, uint32_t n, void *d) {
       __atomic_fetch_add(&native_data_persist_loaded, n, __ATOMIC_RELAXED);
@@ -681,13 +681,13 @@ public:
   // Boot arguments (docs/data-store.md):
   //   sheng-data-reset=1|2   start the store over, whatever it holds (the old pages are dropped, not applied); 2 also asks for Setup
   //                          (BootWatchdogPolicy.c)
-  //   data-store-replace=1   UniXNU-piano: replace a store made for another seed. Without it such a store is kept untouched and Data
+  //   data-store-replace=1   replace a store made for another seed. Without it such a store is kept untouched and Data
   //                          runs volatile for this boot (state 7). =0x<8 hex>: only the store whose seed begins with those digits.
-  //   data-store-flatten=1   UniXNU-piano: write every seed page the store lacks into it, then mark it self-contained (resumable)
+  //   data-store-flatten=1   write every seed page the store lacks into it, then mark it self-contained (resumable)
   static bool discardRequested() { uint32_t v = 0; return PE_parse_boot_argn("sheng-data-reset", &v, sizeof v) && (v == 1 || v == 2); }
   static uint32_t replaceRequested() { uint32_t v = 0; return PE_parse_boot_argn("data-store-replace", &v, sizeof v) ? v : 0; }
   static bool flattenRequested() { uint32_t v = 0; return PE_parse_boot_argn("data-store-flatten", &v, sizeof v) && v == 1; }
-  //   data-store-lba=N       UniXNU-piano (2026-11-13, a second store: docs/k273-line.md): the store window must start at LBA N
+  //   data-store-lba=N       the store window must start at LBA N
   //                          (NativeUfs refuses another place) and the store must be bound to it (PersistOverlay.h kBound): a valid
   //                          store not bound to N is kept as another seed's; a new store is bound to N. 0 or absent: as before.
   static uint64_t bindRequested() { uint64_t v = 0; return PE_parse_boot_argn("data-store-lba", &v, sizeof v) ? v : 0; }
@@ -806,7 +806,7 @@ public:
         } else if (result == persist::Open::Blank) {
           native_data_persist_state = 1;
         } else if (result == persist::Open::Kept) {
-          // UniXNU-piano store guard: another seed's store (a test image, a rebuilt seed) is never replaced without being asked to.
+          // Store guard: another seed's store (a test image, a rebuilt seed) is never replaced without being asked to.
           native_data_persist_state = 7;
           overlay.active = false;
           IOLog("NativeRamBlock: the store belongs to seed %s (this seed %s): kept; Data is volatile this boot; data-store-replace=1 starts over\n",
@@ -876,7 +876,7 @@ public:
       }
     }
     if (isBig && !direct) {
-      // UniXNU-piano: a large seed without the store open read-write runs volatile (VolatileDisk.h) instead of refusing writes, its
+      // A large seed without the store open read-write runs volatile (VolatileDisk.h) instead of refusing writes, its
       // pages from a budgeted pool that a refill thread fills (VolatilePool.h): the I/O path never allocates.
       vol.bytes = big.bytes;
       pool.budgetPages = volatileBudgetPages();
@@ -1079,11 +1079,11 @@ static IOService *prepareProjectDisk(IOService *provider, const uint8_t *image, 
 
 #include <kern/thread.h>
 extern "C" int native_ufs_store_ready(void);   // NativeUfs
-// UniXNU-piano (UPSTREAM): publish once IOResources has matched IOBSD
+// Publish once IOResources has matched IOBSD
 static void publishWhenBSDMatched(void *argument, wait_result_t)
 {
   NativeRamBlock *ram = static_cast<NativeRamBlock *>(argument);
-  uint32_t trace = 0;   // UniXNU-piano: native-ram-trace=1, the set-up's lines (storeTrace above)
+  uint32_t trace = 0;
   gStoreTrace = PE_parse_boot_argn("native-ram-trace", &trace, sizeof trace) && trace == 1;
   gStoreTraceStart = mach_absolute_time();
   storeTrace("publish thread: waiting for IOBSD");
@@ -1092,7 +1092,7 @@ static void publishWhenBSDMatched(void *argument, wait_result_t)
     matching->release();
   }
   ram->publishProject();   // before the wait for the Data store: the image does not depend on it
-  // UniXNU-piano: the store is part of NativeUfs's root layout: wait for it (60 s at most), open the store, then publish the disk,
+  // The store is part of NativeUfs's root layout: wait for it (60 s at most), open the store, then publish the disk,
   // so APFS never reads Data before its changed pages are attached.
   if (native_ufs_store_mode()) {
     storeTrace("IOBSD matched; waiting for NativeUfs's root layout (data-persist=%u)", native_ufs_store_mode());
@@ -1103,7 +1103,7 @@ static void publishWhenBSDMatched(void *argument, wait_result_t)
     storeTrace("IOBSD matched; data-persist=0: no store to open");
   }
   ram->attachStore();
-  ram->joinPower();   // UniXNU-piano: native-ufs-suspend=1 with the store open read-write (PowerHold.h); else nothing
+  ram->joinPower();   // native-ufs-suspend=1 with the store open read-write (PowerHold.h); else nothing
   storeTrace("registering the disk");
   ram->registerService();
   storeTrace("disk registered");
@@ -1239,7 +1239,7 @@ BlockIOResult NativeRamBlock::transfer(IOMemoryDescriptor *buffer, UInt64 block,
       fallbackFlag = 0;
     }
   };
-  // UniXNU-piano: a system sleep holds new requests from the store's sync until the UFS link is back (PowerHold.h).
+  // A system sleep holds new requests from the store's sync until the UFS link is back (PowerHold.h).
   while (power.held) { ++powerWaits; IOLockSleep(gate, &power, THREAD_UNINT); }
   if (!online) { dropFallback(); IOLockUnlock(gate); return {kIOReturnNotReady, 0}; }
   if (direct && directConcurrent) {
@@ -1292,7 +1292,7 @@ BlockIOResult NativeRamBlock::transfer(IOMemoryDescriptor *buffer, UInt64 block,
   uint64_t actual;bool noMemory=false;IOReturn refused=kIOReturnSuccess;
   if(isBig && !direct && !vol.dir) {
     // Before the store is attached (APFS probes the disk for its volume UUID long before the kernel asks for the Data volume, which is what
-    // attaches the store) a disk this size is read from its seed alone, and writes wait. (UniXNU-piano publishes the disk only after
+    // attaches the store) a disk this size is read from its seed alone, and writes wait. (The disk is published only after
     // attachStore, which sets up the volatile disk whenever the store is not open read-write; this stays for a failed allocation.)
     if(buffer->getDirection()==kIODirectionIn) {
       struct SeedReadOps {
@@ -1317,13 +1317,13 @@ BlockIOResult NativeRamBlock::transfer(IOMemoryDescriptor *buffer, UInt64 block,
     IOLockUnlock(gate);return {kIOReturnNotReady, 0};
   }
   if(isBig && !direct){
-    // Volatile large disk (VolatileDisk.h): the pages written this boot in RAM, every other page from the seed; the store is not used.
-    // A write first admits the pages it may take from the pool (VolatilePool.h): refused past the budget, or after kAdmitMs of waiting
-    // for the refill thread (the gate released while it sleeps). volatileDiskIO then only takes pages that are there. A refused or
-    // short write completes with kIOReturnIOError (EIO), what a disk that could not store the data says, never as written; the reason
-    // is in the pool's counts (the status line). 2026-11-12: after kIOReturnNoMemory (ENOMEM) refusals APFS read those blocks back
-    // as zeros (container corruption). Under the boot reservation a write never waits; past it the pool's fallbacks (other ranges,
-    // smaller chunks) and the 10 s deadline keep a refusal to real exhaustion of memory, or the budget.
+    // Volatile large disk (VolatileDisk.h): the pages written this boot in RAM, every other page from the seed; the store is not
+    // used. A write first admits the pages it may take from the pool (VolatilePool.h): refused past the budget, or after kAdmitMs
+    // of waiting for the refill thread (the gate released while it sleeps). volatileDiskIO then only takes pages that are there. A
+    // refused or short write completes with kIOReturnIOError (EIO), what a disk that could not store the data says, never as
+    // written; the reason is in the pool's counts (the status line). APFS reads blocks refused with kIOReturnNoMemory (ENOMEM) back
+    // as zeros. Under the boot reservation a write never waits; past it the pool's fallbacks (other ranges, smaller chunks) and the
+    // 10 s deadline keep a refusal to real exhaustion of memory, or the budget.
     struct VolatileOps {
       IOMemoryDescriptor *buffer;VolatilePool *pool;
       uint8_t *allocate(){return pool->take();}
@@ -1424,7 +1424,7 @@ void NativeRamBlock::stop(IOService *provider)
   IOBlockStorageDevice::stop(provider);
 }
 
-// UniXNU-piano: the volatile disk's refill thread (VolatilePool.h volatileRefill): first the boot reservation, then chunks as the
+// The volatile disk's refill thread (VolatilePool.h volatileRefill): first the boot reservation, then chunks as the
 // pool wants them (its reserve, a waiting write's need) up to the budget, all with no lock held: 2 MiB, smaller when those fail, over
 // kChunkKinds allocators. The status line at most every 10 s when it changed (also while it backs off), the reservation's once.
 void NativeRamBlock::volatileRefillThread(void *argument, wait_result_t)
@@ -1584,7 +1584,7 @@ void NativeRamBlock::storeUnmapStatus()
                   fastD, fbD, szD[0], szD[1], szD[2], szD[3], subUs, devUs, irq2cbUs, cbUs, ufsD[4], qosMs);
 }
 
-// UniXNU-piano: unmap (TRIM) of the volatile disk: the pages APFS freed go back to the pool. Never allocates.
+// Unmap (TRIM) of the volatile disk: the pages APFS freed go back to the pool. Never allocates.
 // Direct mode, when storeUnmap (storeUnmapOpen): the whole pages of each extent are unmapped on the medium (DirectUnmap.h). A
 // failure is not the disk's error: those pages hold what they held, or zeros, and APFS reads none of them; doUnmap succeeds.
 IOReturn NativeRamBlock::doUnmap(IOBlockStorageDeviceExtent *extents, UInt32 extentsCount, IOStorageUnmapOptions)
@@ -1632,7 +1632,7 @@ IOReturn NativeRamBlock::unmap(IOBlockStorageDeviceExtent *extents, UInt32 exten
   return kIOReturnSuccess;
 }
 
-// UniXNU-piano: native-ufs-suspend=1. With the store open read-write the disk joins the power tree below NativeUfs (its power parent),
+// native-ufs-suspend=1. With the store open read-write the disk joins the power tree below NativeUfs (its power parent),
 // so a system sleep takes it to off before the UFS link goes into Hibern8 and back on after the link is up. Without the argument, or
 // with Data volatile or read only (nothing of the disk is written to UFS), it takes no part, as before.
 void NativeRamBlock::joinPower()

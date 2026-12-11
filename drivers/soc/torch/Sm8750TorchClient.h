@@ -15,7 +15,7 @@
 //                        static C string, logged)
 //   "Sm8750TorchToggle"  param1 = the caller's name: on at sm8750-torch-ma when off, else off
 //   "Sm8750TorchStatus"  param1 = char buffer, param2 = its size (uintptr_t): the state line (copied under the service's lock)
-// The USB console's hook (PianoDwc3 is not changed by this driver; docs/drivers/torch.md section 5 has the ~15 lines it would add):
+// The USB console's hook (PianoDwc3 is not changed by this driver):
 // a monitor command "torch [on [mA] [s] | off | status]" that calls Sm8750TorchSet / Sm8750TorchStatus as above.
 #ifndef SM8750_TORCH_CLIENT_H
 #define SM8750_TORCH_CLIENT_H

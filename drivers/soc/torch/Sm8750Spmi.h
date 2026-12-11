@@ -1,28 +1,18 @@
 // Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro, 751a0a12a6169c1af1d1d9f3e2b7ae2a8bd004cb
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// The SPMI transaction lock and the arbiter's channel primitives every native kext uses: one transaction at a time on piano's SPMI
-// PMIC arbiter (v7, DT spmi@c400000, EE 0, the application processor) across PianoPower (gauges' charger reads, the complex watch,
-// the charger writes, the RTC), PianoThermal (the ADC's conversions), PianoWifi, PianoBluetooth, PianoCamera, PianoDwc3 (the eUSB2
-// repeater, the restart reason), PianoTorch, PianoInput and PianoUsbHost. Include it as <PianoSpmi.h> (tooling/k27/build-native-
-// kext.py puts package/include on every kext's include path) or as "../include/PianoSpmi.h" from a kext's own header (the host
-// tests of the kexts compile with their own directory only). docs/spmi-lock.md is the reference.
+// The SPMI transaction lock and the arbiter's channel primitives every native kext uses: one transaction at a time on the SPMI PMIC
+// arbiter (v7, DT spmi@c400000, EE 0, the application processor) across every kext that reads or writes a PMIC.
 //
-// Why (2026-11-12/13, RAM boots of the same payload): with charging at level 2 and PianoThermal's ADC on the bus, PianoWifi's level 1
-// regulator survey failed at random where ESP v3.2 (no PianoThermal, charging level 1) read every regulator: TYPE reads ending with
-// an error status through five tries (v33p, v33c: before the DSP started), and reads that ended "ok" with another register's value
-// (v34p: ldof3, an LDO, read TYPE 0x00; smpi7, an SMPS, read 0x04, an LDO's), so level 2 stopped at step -201; PianoThermal's first
-// ADC round lost a conversion to a "dropped" write (status 0x9) on two of those boots. Each kext drove its observer and owner
-// channels with its own copy of the accessor and nothing shared between them. Linux's spmi-pmic-arb (read for behaviour only) never
-// has two commands in flight on one bus: one bus-wide raw spinlock, taken with interrupts off, covers every command from the store
-// of the command word through the poll for done to the read of the data, for observer reads and owner-channel writes alike, whatever
-// their APIDs (and a masked write's read and write together). Nothing shows that v7's per-APID channels may run concurrently (v1
-// had one channel per EE, the "dropped" status says a command was not performed); this lock gives piano Linux's regime.
+// Why: with several kexts driving the arbiter at once, observer reads end with an error status, or end "ok" with another register's
+// value, and writes are dropped (status 0x9). Linux's spmi-pmic-arb never has two commands in flight on one bus: one bus-wide raw
+// spinlock, taken with interrupts off, covers every command from the store of the command word to the read of the data. This lock
+// gives the same regime.
 //
 // The words: `piano_spmi_words` (PianoSpmiWords), defined by PianoA830 in board/PianoA830.cpp next to sm8750_scm_owner and the
 // other shared words: PianoA830 links before every user and each user's descriptor names com.unixnu.driver.PianoA830 as a library,
 // so the KC linker resolves every import to that one copy.
-//   owner     0 free, else the holder's tag: four letters of its kext's name after "Piano" (PIANO_KEXT_NAME, which build-native-
-//             kext.py defines: "WIFI", "THER", "POWE", "CAME", "DWC3", "TORC", "BLUE", "INPU", "USBH").
+//   owner     0 free, else the holder's tag: the first four letters of its kext's name without the vendor prefix
+//             (PIANO_KEXT_NAME, which tools/build-support/drivers.py defines).
 //   holder    the holding thread; depth its nesting (a take by the thread that holds it only counts).
 //   the rest  every kext's counts together (changed by the holder only): the lines each kext logs show them next to its own.
 //
@@ -38,7 +28,7 @@
 //           sleep, a log line, a mapping or an allocation inside (the channel windows are mapped before).
 //   give    the outermost give clears the holder, compare-exchanges tag -> 0 and restores the interrupts.
 //   retry   piano_spmi read(): a read that failed (failure or dropped) or timed out is tried again up to four times, 500 us apart
-//           with the lock free (as the 2026-11-12 SpmiObserver.h retries, a548070/3cb778a); a denied read is final. Writes are not
+//           with the lock free; a denied read is final. Writes are not
 //           retried here: a caller that knows its write is idempotent may.
 #ifndef SM8750_SPMI_H
 #define SM8750_SPMI_H

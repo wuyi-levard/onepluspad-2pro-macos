@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro commit 3365412ecd7bfe63fd7a7c83e309a25c8bec6119
 // The Qualcomm vendor side of HCI for the WCN7860 ("GANGES", ROM 0x20 on piano): the vendor commands and their replies, the firmware
-// file names, the NVM file's tags, the download plan, and the controller set-up sequence (level 4 of docs/drivers/bluetooth.md) as one
+// file names, the NVM file's tags, the download plan, and the controller set-up sequence (level 4) as one
 // blocking function over callbacks, so the host tests run it against a simulated controller and can make any step fail. Portable:
 // no allocation (the caller lends the NVM buffer), no formatting library, nothing logged that identifies a unit (the Bluetooth
 // address is compared and written, never reported).

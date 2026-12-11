@@ -1,6 +1,6 @@
 // Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro, 751a0a12a6169c1af1d1d9f3e2b7ae2a8bd004cb
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Sm8750Torch's portable part (docs/drivers/torch.md section 4): the SPMI write channel, the level 1 survey of the PM8550 flash
+// Sm8750Torch's portable part: the SPMI write channel, the level 1 survey of the PM8550 flash
 // module, the only writes level 2 makes (an allowlist of registers of that one peripheral, each written read-modify-write
 // under its mask and read back), the torch on/off sequences, and the guard that turns the torch off (time limit, the module's own
 // fault and over-temperature bits, the SoC and battery temperatures other drivers publish, a lost or unreadable state).

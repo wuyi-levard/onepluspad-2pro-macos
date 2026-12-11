@@ -24,15 +24,14 @@ struct PowerOptions {
   unsigned holdMs = 0;       // keep the sensor powered this long after the ID (sm8750-camera-hold)
   int stopAt = 0;            // sm8750-camera-stop: power down after this step
   // Before the first CAMCC access (the rear on CCI0, or `camss`): CAMCC's power domains voted through the shared multimedia-vote
-  // helper (ops.mmRails: MXC and MMCX at low_svs, MMCX with the display's floor), as Linux has them up before it touches CAMCC (c1,
-  // 2026-11-12: GCC's camera AHB was off, so CAMCC's first access is this level's); withdrawn after the power-down.
+  // helper (ops.mmRails: MXC and MMCX at low_svs, MMCX with the display's floor), as Linux has them up before it touches CAMCC (GCC's
+  // camera AHB is off at boot, so CAMCC's first access is this level's); withdrawn after the power-down.
   // sm8750-camera-votes=0 leaves them out.
   bool votes = true;
   // TITAN_TOP (with CAMCC's domains, GCC's camera AHB and the camera top AHB) for either sensor and bus: both sensor nodes of the
-  // KDTS name TITAN_TOP as their power domain, so Linux has it on whenever a sensor is powered, its MCLK enabled (c2f, 2026-11-12:
-  // the front's MCLK4 never ran with it and GCC's camera XO both off; c2fx, 2026-11-13: nor with the camera XO on and TITAN_TOP and
-  // CAMCC's domains off, while c3f's path ran it); level 3 needs it for CSIPHY, CSID and TFE. The kernel always sets it (the boot
-  // argument sm8750-camera-camss is gone); false, the minimal path of before, stays for the host model's tests only.
+  // KDTS name TITAN_TOP as their power domain, so Linux has it on whenever a sensor is powered, its MCLK enabled (the front's MCLK4
+  // does not run without TITAN_TOP and CAMCC's domains); level 3 needs it for CSIPHY, CSID and TFE. The kernel always sets it; false
+  // is the host model's tests only.
   bool camss = true;
 };
 
@@ -277,7 +276,7 @@ class Session {
     if (!poll(cbcr, kCbcrClkOff, kCbcrClkOff, kBranchPollUs)) ++r_.offWarnings;   // a branch another vote keeps running
   }
   // GCC's camera branches: CLK_ENABLE set where clear; then, by Linux's rule, a hardware-gated branch (HW_CTL: the tablet's camera
-  // and MCLK-controller AHB, c1 2026-11-12) counts as on without a CLK_OFF wait (it reads CLK_OFF set while idle); any other must
+  // and MCLK-controller AHB) counts as on without a CLK_OFF wait (it reads CLK_OFF set while idle); any other must
   // show CLK_OFF clear within 500 us.
   bool gccBranchOn(unsigned i, uint32_t off, const char *what)
   {

@@ -1,7 +1,7 @@
 // Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro, 751a0a12a6169c1af1d1d9f3e2b7ae2a8bd004cb
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Sm8750Torch: erhai's rear torch (the PM8550 flash LED module at SID 1 0xee00, both factory-wired channels together) for macOS 27,
-// native at EL1. Design, facts, the control path and the test plan: docs/drivers/torch.md. Facts and sources: FlashHw.h.
+// native at EL1. Facts and sources: FlashHw.h.
 //   sm8750-torch=1  a read-only survey, logged as "Sm8750Torch: ..." lines: the SPMI arbiter, the flash module's APID and its owner
 //                   EE, identity, enables, per-channel current/strobe/timer, clamp, thermal thresholds, status bytes, raw bytes.
 //                   The only store is the SPMI observer channel's read command (SpmiObserver.h).
@@ -446,7 +446,7 @@ bool Sm8750Torch::start(IOService *provider)
        gArgs.level, gArgs.ma, gArgs.maxMa, gArgs.timeout, gArgs.test, gArgs.socMax, gArgs.battMax, gArgs.delay, gArgs.probe,
        gArgs.probeSpare, gArgs.flash, gArgs.ladder, kSid, kBase, kPpid);
   if (gArgs.level > 2) {
-    note("sm8750-torch=%u: only levels 1 and 2 exist (docs/drivers/torch.md section 8); running 2", gArgs.level);
+    note("sm8750-torch=%u: only levels 1 and 2 exist; running 2", gArgs.level);
     gArgs.level = 2;
   }
   if (gArgs.level == 1) note("level 1: loads only, nothing written (the SPMI observer's read command is the only store)");

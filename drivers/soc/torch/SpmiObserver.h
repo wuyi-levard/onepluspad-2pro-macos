@@ -80,8 +80,7 @@ enum class ReadResult : uint8_t { ok, error, timeout };   // sm8750spmi::Result'
 inline ReadResult fromShared(sm8750spmi::Result r) { return ReadResult(uint8_t(r)); }
 
 // One observer command: bytes (1..8) registers from `reg` of the peripheral at `apid`; *status gets the channel's last status word.
-// The transaction itself is Sm8750Spmi.h's, under the SPMI lock every kext shares (one transaction at a time on the
-// arbiter: the 2026-11-12/13 probes lost reads, and read wrong values with an "ok" status, while several kexts drove it at once).
+// The transaction itself is Sm8750Spmi.h's, under the SPMI lock every kext shares (one transaction at a time on the arbiter).
 inline ReadResult spmiReadOnce(const Io &io, int apid, uint8_t reg, uint8_t *value, unsigned bytes, uint32_t *status = nullptr)
 {
   if (apid < 0 || uint32_t(apid) >= kSpmiMaxApids) return ReadResult::error;
@@ -92,9 +91,8 @@ inline ReadResult spmiReadOnce(const Io &io, int apid, uint8_t reg, uint8_t *val
 }
 
 // spmiReadOnce, again up to four more times 500 us apart when the channel reports a failure or does not finish in time (a denial is
-// final): with the DSP starting (erhai-power=2 erhai-power-delay=0) and Sm8750Thermal's ADC rounds on the bus, single observer reads
-// came back failed (the 2026-11-12 23:03 probe: three of PianoWifi's regulator TYPE reads, so level 2 found no regulator and stopped
-// at step -201). Sm8750Spmi.h's read(): the lock is free between the tries, and a command that timed out was given up to 5 ms more
+// final): single observer reads fail while the DSP starts and the thermal ADC rounds share the bus. Sm8750Spmi.h's read(): the lock
+// is free between the tries, and a command that timed out was given up to 5 ms more
 // inside its hold, so a new command never overtakes it.
 inline ReadResult spmiRead(const Io &io, int apid, uint8_t reg, uint8_t *value, unsigned bytes, uint32_t *status = nullptr)
 {

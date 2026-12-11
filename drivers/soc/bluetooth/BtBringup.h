@@ -4,7 +4,7 @@
 // the polled GENI UART that carries level 4's H4 traffic. Every hardware access goes through the Hw callbacks (a window and an offset,
 // the shared rails, BT_EN's PMIC registers), so the host tests (tests/bt_bringup_host.cpp) run the whole ladder against register
 // models wired to a simulated controller and can make any step fail. Nothing here maps memory, sleeps by itself or reaches an address
-// outside the windows the owner mapped. docs/drivers/bluetooth.md section 8 is the reference.
+// outside the windows the owner mapped.
 //
 // Level 2 (power), steps 201..205: the PMU lock; the shared rails (PianoWcnRails.h get, PIANO_WCN_BT); BT_EN's APID and owner (EE 0,
 // else stop: the apps processor cannot write it), its kind (an LV/MV PMIC GPIO) and registers; the DT's configuration when it is not

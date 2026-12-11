@@ -7,7 +7,7 @@
 //
 // Window layout (block = 4096 bytes, all integers little endian):
 //   block 0                 header: bytes 0..63 "SHNGDATA", version 1, header bytes 64, page count, SHA-256 of the seed, generation
-//                           (32 bit), crc32 of bytes 0..59; bytes 64..127 the extension (UniXNU-piano), all zero when absent:
+//                           (32 bit), crc32 of bytes 0..59; bytes 64..127 the extension, all zero when absent:
 //                           "SHNGEXT1", flags (32 bit), 0 (32 bit), pages the flatten wrote (64 bit), zeros, crc32 of bytes 0..59
 //                           and 64..123 (extensionCrc)
 //   blocks 1 .. B           presence bitmap, one bit per page of the disk, B = ceil(pages / 32768)
@@ -22,7 +22,7 @@
 // already set changes only that page.
 //
 // Seed binding. A store is made against one seed (its digest in the header): a clear bit means "the seed's page". A header whose page
-// count or seed digest differs is another seed's store (checkHeader 3). It is never applied, and (UniXNU-piano, the store guard) it is
+// count or seed digest differs is another seed's store (checkHeader 3). It is never applied, and (the store guard) it is
 // also KEPT: open() leaves it untouched and reports Kept, and the caller runs the disk volatile for that boot, unless the caller asks
 // to replace it (data-store-replace) or to start over (sheng-data-reset). A blank (1) or damaged (2) window is initialised as before.
 //
@@ -37,7 +37,7 @@
 #include <stdint.h>
 #include <string.h>
 
-// Window binding (UniXNU-piano, 2026-11-13: the 27.3 line's second store, docs/k273-line.md): a store made with a binding (kBound,
+// Window binding: a store made with a binding (kBound,
 // the window's absolute first LBA at bytes 88..95 of the extension) is resumed only by a kernel that opens it at that LBA and asks
 // for it (data-store-lba=N); a kernel asking for a binding keeps every valid store that is not bound to its LBA (Kept, as another
 // seed's), and makes its new stores bound. Without the request nothing changes: old stores, old kernels, byte for byte. A kernel

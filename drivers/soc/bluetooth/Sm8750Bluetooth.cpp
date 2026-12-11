@@ -99,8 +99,8 @@ void readArgs()
   gArgs.level = bootArg("sm8750-bt", 0);
   uint32_t v = 0;
   gArgs.delayDefaulted = !PE_parse_boot_argn("sm8750-bt-delay", &v, sizeof v);
-  // PianoWifi's level 1 PMIC survey and level 2 read the same peripherals over the observer channel and take no PMU lock yet
-  // (docs/drivers/bluetooth.md section 7.2): at level 2 and up, by default, start after it.
+  // PianoWifi's level 1 PMIC survey and level 2 read the same peripherals over the observer channel and take no PMU lock yet:
+  // at level 2 and up, by default, start after it.
   gArgs.delay = gArgs.delayDefaulted ? (gArgs.level >= 2 && bootArg("piano-wifi", 0) >= 1 ? 2 : 0) : v;
   if (gArgs.delay > 600) gArgs.delay = 600;
   gArgs.se = bootArg("sm8750-bt-se", 1);
@@ -700,7 +700,7 @@ int hwRailsGet(void *)
   if (!readCmdDb()) note("rails: not every resource is known; the helper refuses what it cannot vote");
   return piano_wcn_rails_get(&gWcn.rails, PIANO_WCN_BT);
 }
-// An unpatched PianoWifi (docs/drivers/bluetooth.md section 7.2) votes the rails without the helper and is no owner in its word: while
+// An unpatched PianoWifi votes the rails without the helper and is no owner in its word: while
 // piano-wifi>=2 runs in this boot, nothing is withdrawn.
 unsigned hwRailsPut(void *, bool release)
 {
@@ -935,7 +935,7 @@ void reportSetup(const SetupResult &r, const Port &p, bool haveAddress)
     note("level 4: FAILED at step %d (%s; last opcode %04x status %02x hardware error %02x)", -r.step, setupErrorName(r.error),
          r.lastOpcode, r.lastStatus, r.hardwareError);
   else if (!r.error)
-    note("level 4: done: the controller is set up at %u bit/s and idle (no host stack yet: docs/drivers/bluetooth.md levels 5..7)",
+    note("level 4: done: the controller is set up at %u bit/s and idle (no host stack yet)",
          r.baud);
 }
 
@@ -1368,7 +1368,7 @@ void Sm8750Bluetooth::survey()
 
   if (gArgs.spmi) {
     stage(5, "BT_EN over the SPMI observer channel (observer reads)");
-    // The PMU lock keeps a PianoWifi that takes it (docs/drivers/bluetooth.md section 7.2) off the same peripheral meanwhile.
+    // The PMU lock keeps a PianoWifi that takes it off the same peripheral meanwhile.
     gWcn.rails.bound_ms = 5000;
     const bool held = !piano_wcn_pmu_lock(&gWcn.rails, 1);
     gBtEn = readBtEn();

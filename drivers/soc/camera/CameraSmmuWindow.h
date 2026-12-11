@@ -27,8 +27,8 @@ constexpr uint32_t kCbSctlr = 0x000, kCbTcr2 = 0x010, kCbTtbr0Lo = 0x020, kCbTtb
                    kCbContextIdr = 0x034, kCbMair0 = 0x038, kCbMair1 = 0x03c, kCbFsr = 0x058, kCbTlbiAll = 0x618,
                    kCbTlbSync = 0x7f0, kCbTlbStatus = 0x7f4;
 // SCTLR: M translation on, TRE, AFE, CFRE to record context faults, CFCFG clear to terminate them. With faults polled, keep CFIE
-// and HUPCF clear. piano's SMMU keeps
-// ASIDPNE at 0 (wifi-l5ib, 2026-11-12: wrote 0x1027, read 0x27): the ASID namespace is then shared between banks, so the window's
+// and HUPCF clear. The SMMU keeps
+// ASIDPNE at 0 (0x1027 written reads back 0x27): the ASID namespace is then shared between banks, so the window's
 // ASID is its own bank number (as Linux's arm-smmu gives each stage-1 bank), and ASIDPNE is optional on readback.
 constexpr uint32_t kSctlrM = 1u << 0;
 constexpr uint32_t kSctlrCfre = 1u << 5, kSctlrCfie = 1u << 6, kSctlrCfcfg = 1u << 7, kSctlrHupcf = 1u << 8;

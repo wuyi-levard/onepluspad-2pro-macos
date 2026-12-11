@@ -22,7 +22,7 @@
 //   - SCTLR = M | TRE | AFE | CFRE | ASIDPNE (Linux's stage-1 bits without CFIE: no fault interrupt is attached, FSR is polled);
 //   - WifiSmmuWindow.h's required SCTLR bits and bank-number ASID; CameraSmmu.h's capability-checked restoration. Release
 //     invalidates SMRs before a legal S2CR, disables translation and synchronizes with the video buses still on. A failed release
-//     keeps the tables and UC memory. Unsupported reset words are never written back (docs/drivers/camera.md section 4.3).
+//     keeps the tables and UC memory. Unsupported reset words are never written back.
 #pragma once
 #include <stdint.h>
 #include "VideoHw.h"

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
 /* Copyright (c) 2026, Leo Zhang. All rights reserved. */
 /* Origin: lenzhang/UniXNU-xiaomipad8pro@3365412ecd7bfe63fd7a7c83e309a25c8bec6119 (relaxed atomics on cross-thread requested angle) */
-/* The touch screen's coordinates under a display rotation: what PianoTouch applies to each contact before its HID report
- * (docs/drivers/sensors.md section 5a). Header only, C and C++, integer only, no C library (kernel code, -mgeneral-regs-only).
+/* The touch screen's coordinates under a display rotation: what PianoTouch applies to each contact before its HID report.
+ * Header only, C and C++, integer only, no C library (kernel code, -mgeneral-regs-only).
  *
  * The rotation is the one CoreGraphics reports for the panel's display, CGDisplayRotation() (the public CGDisplayConfiguration.h:
  * "the rotation angle of a display in degrees clockwise. A display rotation of 90 degrees implies the display is rotated clockwise

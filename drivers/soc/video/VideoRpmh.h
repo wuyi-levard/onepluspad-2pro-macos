@@ -14,10 +14,10 @@
 //   mode, every write read back (100 x 1 us); the trigger; completion polled every 1 ms for at most 100 ms (STATUS 1 and every
 //   CMD_STATUS issued + completed); the TCS put back (CONTROL, CMD_ENABLE, WAIT_FOR_CMPL 0, IRQ_CLEAR, IRQ_ENABLE as it was). A TCS
 //   that does not complete is left triggered with its interrupt masked, as evidence, and marked stuck.
-// - the votes this driver holds (docs/drivers/video.md section 12.1): MXC at svs and MMCX at max(low_svs, the display's floor)
+// - the votes this driver holds: MXC at svs and MMCX at max(low_svs, the display's floor)
 //   while the core is powered; MXC back to 0 at power-off, MMCX never below the floor (the boot framebuffer's display needs NOM_L1
-//   and a DRV-2 vote replaces the DRV's earlier one); MM1 on while powered, off after. Only what changes is sent. Since 2026-11-12
-//   these needs go through the shared multimedia-vote helper (package/include/Sm8750MmVotes.h): the vote is the maximum of every
+//   and a DRV-2 vote replaces the DRV's earlier one); MM1 on while powered, off after. Only what changes is sent. These
+//   needs go through the shared multimedia-vote helper (Sm8750MmVotes.h): the vote is the maximum of every
 //   client's need (Sm8750Camera's level 3 is the other client) with the highest floor any client declares; alone, the same commands.
 // The Hw adds to VideoOps.h's: bool drv2Take(uint32_t *waits) (the owner word; false after 2 s), void drv2Give(), and the shared
 // votes' words: volatile uint32_t *mmWords(), volatile uint32_t *mmLock().

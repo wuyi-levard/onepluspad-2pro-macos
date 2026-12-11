@@ -2,10 +2,9 @@
 // Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro @ 2438556c77c90c22c7b76e57eb8b40c44b35f1af, package/NativeRamBlock/VolatileDisk.h
 // leozhang, 2026-11-18: video: dispose output surface references without stopping the task client
 #pragma once
-// UniXNU-piano: the volatile Data disk over a large seed (SeedDisk.h), for every boot whose store is not open read-write
+// The volatile Data disk over a large seed (SeedDisk.h), for every boot whose store is not open read-write
 // (data-persist=0 or 1, a store kept because it belongs to another seed, a refused or failed store). The pages written during the boot
-// live in RAM only and are gone at the next boot; the seed stays immutable, and the store is never touched. Before this, a seed above
-// 2 GiB had no write path at all without the store (writes failed with kIOReturnNotReady).
+// live in RAM only and are gone at the next boot; the seed stays immutable, and the store is never touched.
 // Memory follows the pages written: a directory of one pointer per 512 pages (8 bytes per 2 MiB of disk, allocated once), leaves of 512
 // page pointers and the pages themselves, both 4096 bytes and taken on first write. In the kernel they come from VolatilePool.h's
 // ready pages: allocate() never blocks, and the caller admits a write's need (volatileNeed) before it calls volatileDiskIO.

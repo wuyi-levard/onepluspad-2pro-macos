@@ -166,8 +166,7 @@ void applyPlanItem(const PlanItem &p)
 
 // ------------------------------------------------------------------------------------------------ the camera thread's stack
 // XNU's kernel threads have 16 KiB of stack (KERNEL_STACK_SIZE; the exception vector's check is SP within kstackptr - 0x4000).
-// c3rp of 2026-11-13 overflowed it (`Invalid kernel stack pointer (probable overflow)`, then `MACH Reboot`) entering DRV-2's
-// 64 KiB mapping at step 201: the sequence's objects were on it. They live in static slots now (gWork below); the least free stack
+// The sequence's objects overflow it, so they live in static slots (gWork below); the least free stack
 // seen at a log line or before an IOKit mapping is logged at the end of every run, and a mapping with less than kStackWarn left
 // says so first (the line a further overflow would leave in the mailbox).
 constexpr vm_offset_t kStackBytes = 16384, kStackWarn = 6144;
@@ -572,8 +571,7 @@ void reportControllers(const Survey &s)
   if (!c.read) {
     note("camcc: not read (%s)", c.why);
   } else {
-    // Lines of at most ~200 characters: the console cuts a line at 255 with its prefix and loses its newline (c3r, 2026-11-12: the
-    // branches, RCGs and PLLs ran into one cut line).
+    // Lines of at most ~200 characters: the console cuts a line at 255 with its prefix and loses its newline.
     // One Lines for the four (each is 0.3 KiB of the camera thread's stack).
     Lines l("camcc gdsc");
     for (unsigned i = 0; i < kCcGdscCount; ++i)
@@ -1199,7 +1197,7 @@ void Sm8750Camera::thread(void *self, wait_result_t)
   reportStack();
 }
 
-// Everything of size in gWork (the camera thread's stack is 16 KiB; c3rp of 2026-11-13 overflowed it).
+// Everything of size in gWork (the camera thread's stack is 16 KiB).
 void Sm8750Camera::run()
 {
   // Reserve managed memory before the desktop fragments it; this performs no MMIO.
@@ -1324,7 +1322,7 @@ bool Sm8750Camera::sequence(char *verdict, size_t size)
   po.holdMs = gArgs.hold;
   po.stopAt = int(gArgs.stop);
   po.votes = gArgs.votes != 0;
-  po.camss = true;   // TITAN_TOP and CAMCC's domains for either sensor (c2fx, 2026-11-13: the front's MCLK4 needs them)
+  po.camss = true;   // TITAN_TOP and CAMCC's domains for either sensor: the front's MCLK4 needs them
   Ops &ops = k.ops;
   ops.survey = &s;
   if (gArgs.level == 3) {

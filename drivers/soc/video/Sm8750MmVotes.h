@@ -4,9 +4,9 @@
 // NoC's BCM MM1 ("MM1"). One RPMh vote per resource per DRV: a DRV-2 vote replaces that DRV's earlier one, so two drivers voting the
 // same resource from DRV-2 overwrite each other, and one's release would drop the other's need. This helper reference-counts them:
 // every client records the level it needs of each resource, the vote sent is the maximum over the clients (with the display's floor
-// for a rail), and only what changes is sent. Include it as "Sm8750MmVotes.h". docs/drivers/camera.md §4.3.1 is the reference.
+// for a rail), and only what changes is sent.
 //
-// Who votes what (2026-11-12): Sm8750Video (V1-V3: MXC svs, MMCX low_svs, MM1 on while the core is powered) and Sm8750Camera (levels
+// Who votes what: Sm8750Video (V1-V3: MXC svs, MMCX low_svs, MM1 on while the core is powered) and Sm8750Camera (levels
 // 2-3: MXC low_svs for CAMCC, MMCX no need of its own (the boot display's vote covers CAMCC's low_svs) but its floor declared, MM1 on
 // for the camera NoC's qnm_camnoc_hf while a level 3 stream runs). The display has no
 // driver that votes (the boot framebuffer: ABL left MMCX at NOM_L1, and nothing natively lowers it): its need is the MMCX floor every

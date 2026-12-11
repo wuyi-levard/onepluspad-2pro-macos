@@ -381,7 +381,7 @@ inline const char *hexBytes(char *out, const uint8_t *p, unsigned n)
 }
 
 // Everything level 3 found, through ops.note: Stream::run logs it after the statistics and before its power-down, so that a fault in
-// the power-down cannot lose it (c3rp/c3r, 2026-11-12, lost every line, the chip ID's too); the kernel adds the power-down's lines.
+// the power-down cannot lose it; the kernel adds the power-down's lines.
 template <class O>
 inline void reportStream(O &ops, const StreamResult &r, bool pattern, unsigned gain)
 {

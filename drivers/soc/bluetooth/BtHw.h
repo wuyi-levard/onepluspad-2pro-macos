@@ -20,7 +20,6 @@
 //   FW    = xiaomipad-8pro-mainline firmware/piano-bluetooth-rom20.json: "OS3.0.303.0.WPYCNXM bluetooth_a FAT image, image directory"
 //   SHENG = UniXNU-sheng porting.toml and reports (BSD-2-Clause-Patent; SM8550 + WCN7850, hardware-verified): the same QUP2 SE6 at
 //           0x898000 with INTID 493 and stream 0x423 on SM8550; GENI firmware revision 0x204 (protocol 2) and QUP 0x30090000 read there
-// docs/drivers/bluetooth.md section 2 has the same facts with their state (verified / inferred / needs-boot).
 #pragma once
 #include <stdint.h>
 #include "ErhaiWifiBoard.h"

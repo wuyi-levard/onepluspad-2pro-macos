@@ -124,7 +124,7 @@ constexpr uint32_t kHfiQueueBytes = 1024u * 64u * 16u;
 constexpr uint32_t kHfiCmdInit = 0x01000001, kHfiPropImageVersion = 0x03000001;
 
 // ============================================================================================================================
-// Levels 2-4 of sm8750-video (the ladder's V1-V3, docs/drivers/video.md section 8). The facts the writes take, each with its source.
+// Levels 2-4 of sm8750-video (the ladder's V1-V3). The facts the writes take, each with its source.
 // ============================================================================================================================
 
 // ------------------------------------------------------------------------------------------------- GCC: the video branches (V1)
@@ -215,7 +215,7 @@ constexpr uint32_t kMmcxDisplayFloor = kVlvlNomL1;
 // BCM MM1 (qnm_video_mvp, qns_mem_noc_sf; bcm-voter.c bcm_aggregate_mask: x 0, y enable_mask when any of its nodes has bandwidth):
 // on = commit | valid | y 1, off = commit only (valid 0). The display rides MM0; the path's SH1 (qnm_mnoc_sf, also chm_apps: the
 // CPUs' own traffic, so necessarily on), SH0/MC0/ACV (DDR: PianoA830's host vote or the boot's, both above anything V1-V3 move) and
-// CN0 (cpu-cfg: keepalive) are not voted here (docs/drivers/video.md section 12.1).
+// CN0 (cpu-cfg: keepalive) are not voted here.
 constexpr uint32_t kBcmMm1On = 0x60000001, kBcmMm1Off = 0x40000000;
 constexpr uint32_t kDrv2Tag = 0x56494445;                           // "VIDE": Sm8750Video in sm8750_rpmh_drv2_owner
 
