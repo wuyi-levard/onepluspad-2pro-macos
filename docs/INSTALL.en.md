@@ -113,7 +113,7 @@ To move an installed system to a new version, use `tools/install update`. **It u
 | `BOOT.BIN`, `VERSION`, `UniXNU.efi` (and `Ext4Dxe.efi` on Linux layouts) on the ESP | Existing `BOOT.BIN` and `UniXNU.efi` are rotated to `BOOT.PREV.BIN` and `UniXNU.prev.efi` before the new files are atomically renamed into place |
 | `boot_a` | Left untouched when unchanged; when `stage0` or board UEFI differs on a unified-Stage-0 install, backs up the existing `boot_a`, parks the RAM installer in `boot_a`, re-hooks while keeping any embedded Android kernel, runs a PMIC SDAM2 guard counter `fastboot boot` trial check, and flashes + verifies full SHA-256 readback |
 | `EFI/UniXNU/unixnu.toml` on the ESP | Preserved unchanged; never overwritten or seeded during an upgrade |
-| Other firmware, calibration files and the identity file on the ESP | Kept; a missing sensor calibration pack is added; a missing identity is generated in v2 format, and an existing v1 identity is upgraded to v2 (preserving ECID and Wi‑Fi address while adding serial and MLB) before boot components are updated |
+| Other firmware, calibration files and the identity file on the ESP | Kept; a missing sensor calibration pack is added |
 | NVRAM (`macos_nvram`), system disk (`macos`, with your files and settings), Android, Linux, partition table | Untouched |
 
 The project's own components (graphics plugin, Wi‑Fi and Bluetooth services, camera app, command-line tools, peripheral firmware) live in the read-only project image in `BOOT.BIN`, with the programs under `/opt/erhai`; the commands in `/usr/local/bin` and the app in the Applications folder are links to it, checked at each boot, and those directories stay writable.
@@ -133,7 +133,7 @@ python3 tools/install update --serial DEVICE_SERIAL --bundle /path/to/new-bundle
   --work /path/to/private-update --execute
 ```
 
-Both commands first show the installed and the new version, including the project image identity `project_sha256`. Executing first backs up the replaced ESP boot files to `--work/update-backup/<time>/` (one directory per upgrade, so the same `--work` can be reused); if the identity file is absent or still v1, it writes a v2 identity first (preserving existing ECID and Wi‑Fi address), then rotates the previous `BOOT.BIN` / `UniXNU.efi` to `.PREV`, writes `.NEW` files, syncs and renames them; if `stage0` or board UEFI changed from `boot_a`, it also backs up `boot_a`, parks the RAM installer in `boot_a`, trial-boots `boot-target.img` to verify PMIC SDAM2 guard counter clearance, and flashes and reads back `boot_a` (rolling back both ESP files and original `boot_a` on failure); a missing sensor calibration pack is added. When it finishes, the tablet restarts into the new version. The older spelling `--erase-android` works here the same as `--execute`.
+Both commands first show the installed and the new version, including the project image identity `project_sha256`. Executing first backs up the replaced ESP boot files to `--work/update-backup/<time>/` (one directory per upgrade, so the same `--work` can be reused); it then rotates the previous `BOOT.BIN` / `UniXNU.efi` to `.PREV`, writes `.NEW` files, syncs and renames them; if `stage0` or board UEFI changed from `boot_a`, it also backs up `boot_a`, parks the RAM installer in `boot_a`, trial-boots `boot-target.img` to verify PMIC SDAM2 guard counter clearance, and flashes and reads back `boot_a` (rolling back both ESP files and original `boot_a` on failure); a missing sensor calibration pack is added. When it finishes, the tablet restarts into the new version. The older spelling `--erase-android` works here the same as `--execute`.
 
 **Rolling back**: repeated failed boots automatically fall back to the `.PREV` payload and pause on the menu (see [Boot guard and fallback](ARCHITECTURE.en.md#boot-guard-and-fallback)); you can also keep the old bundle and run `update` again with it to put the old files back.
 
@@ -173,7 +173,7 @@ During installation and upgrades, the installer stores its backups on the comput
 | `backup/android/` | The stock Android versions of these three boot partitions | Restoring Android; composing `boot_a` on the host for layouts with Android |
 | `install-state.json` | How far the installation got | Resuming an interrupted installation |
 | `identity/IDENTITY.BIN` | The v2 identity generated for this tablet at installation (ECID, Wi‑Fi address/ROM, serial number and MLB) | Record; restores the ESP's identity file should it be lost |
-| `update-backup/<time>/` | `BOOT.BIN`, `VERSION`, `UniXNU.efi` and other replaced ESP files from before an upgrade (plus the prior `boot_a.img` when `boot_a` is updated); `IDENTITY.BIN.prev` and the new `IDENTITY.BIN` when the upgrade added or upgraded an identity | Comparing and rolling back after a problem with an upgrade |
+| `update-backup/<time>/` | `BOOT.BIN`, `VERSION`, `UniXNU.efi` and other replaced ESP files from before an upgrade (plus the prior `boot_a.img` when `boot_a` is updated) | Comparing and rolling back after a problem with an upgrade |
 
 Keep the entire `--work` directory of every installation and upgrade, and the matching bundle (recovery uses its RAM installer `installer.img`). These backups are the only basis for restoring Android; they hold only the partition table and boot partitions, **not your files**. Slot B is not a recovery option.
 

@@ -568,13 +568,12 @@ class Installer:
             return None
 
     def identity_file(self):
-        """The v2 identity this installation writes to the ESP (tools/installer/identity.py), prepared through
-        identity.ensure() and kept in --work/identity."""
+        """The identity this installation writes to the ESP (tools/installer/identity.py), kept in --work/identity."""
         path = self.work / 'identity/IDENTITY.BIN'
         if path.is_file():
             identity.unpack(path.read_bytes())
         else:
-            data = identity.ensure(None)
+            data = identity.generate()
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open('xb') as stream:
                 stream.write(data)
@@ -594,10 +593,9 @@ class Installer:
         return Path(local)
 
     def keep_installed_files(self, kept):
-        """Before an installation that keeps Android and Linux rewrites the ESP, keep what update keeps there: the
-        tablet's identity (a v1 file becomes v2 with its ECID and Wi-Fi address), which becomes the one this installation
-        writes back, and the user's menu configuration, copied into KEPT. Every installation writes an identity, so an
-        ESP without a readable one is an earlier installation stopped before it wrote the identity back: refused."""
+        """Before an installation that keeps Android and Linux rewrites the ESP, keep what update keeps there, the
+        tablet's identity and the user's menu configuration, copied into KEPT. Every installation writes an identity, so
+        an ESP without a readable one is an installation stopped before it wrote the identity back: refused."""
         kept.mkdir(parents=True, exist_ok=True)
         self.channel.run(f'mkdir -p /run/esp; mount -t vfat -o ro {CFG["disk"]}{self.table.part("macos_esp").number} /run/esp')
         try:
@@ -611,7 +609,8 @@ class Installer:
                    'resume, its --bundle and --work, and --execute')
         need(existing is not None, refusal.format('has no ' + identity.FILE))
         try:
-            data = identity.ensure(existing)
+            identity.unpack(existing)
+            data = existing
         except ValueError as error:
             raise ValueError(refusal.format(f'holds an unreadable {identity.FILE} ({error})')) from error
         whose = "the user's" if menu else "no menu of the user's (the bundle's stays):"
@@ -843,7 +842,7 @@ class Installer:
             return None
         if self.manifest.get('project_sha256'):
             before = installed.get('project_sha256') if isinstance(installed, dict) else None
-            print('Project image: ' + (before or 'none (components in the Data volume; the image takes their place)') +
+            print('Project image: ' + (before or 'none') +
                   ' -> ' + self.manifest['project_sha256'])
         return installed
 
@@ -869,12 +868,9 @@ class Installer:
         for _, rel, _ in managed:
             self.preview(f'if [ -f /run/esp/{rel} ]; then sha256sum /run/esp/{rel}; fi')
         self.preview(f'test -f /run/esp/{sensors.PACK}')
-        self.preview(f'test -f /run/esp/{identity.FILE}')
         self.preview('umount /run/esp')
         self.preview('when the ESP has no sensor pack:')
         self.preview_sensor_read()
-        self.preview('when the ESP identity is absent or v1: ensure v2 ' + str(backup / 'IDENTITY.BIN') +
-                     ' (preserving existing ECID/MAC) and write it before boot components')
         for role, rel, prev_rel in managed:
             name = PurePosixPath(rel).name
             self.preview(f'upload {self.file(role)} -> /run/{name}.NEW; sha256sum /run/{name}.NEW')
@@ -945,13 +941,7 @@ class Installer:
                     live[role] = self.channel.run(f'sha256sum /run/esp/{rel}').split()[0]
             changed = [(role, rel, prev_rel) for role, rel, prev_rel in managed
                        if live.get(role) != self.manifest['files'][role]['sha256']]
-            has_pack, has_identity = self.esp_has(sensors.PACK), self.esp_has(identity.FILE)
-            has_toml = self.esp_has(MENU)
-            existing_identity = None
-            if has_identity:
-                existing_identity = self.fetch_esp(identity.FILE, backup / 'IDENTITY.BIN.prev').read_bytes()
-            ensured_identity = identity.ensure(existing_identity)
-            identity_changed = ensured_identity != existing_identity
+            has_pack, has_toml = self.esp_has(sensors.PACK), self.esp_has(MENU)
             backed_up = []
             for role, rel, _ in changed:
                 if role in live:
@@ -964,14 +954,6 @@ class Installer:
             self.channel.run('umount /run/esp')
 
             pack = None if has_pack else self.sensor_pack()
-            # Write the v2 identity before updating the loader and kernel collection, which only accept v2.
-            if identity_changed:
-                id_path = backup / 'IDENTITY.BIN'
-                with id_path.open('xb') as stream:
-                    stream.write(ensured_identity)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                self.install_files([(id_path, identity.FILE)], esp_device)
             if changed:
                 for role, rel, _ in changed:
                     staged = '/run/' + PurePosixPath(rel).name + '.NEW'
@@ -1072,13 +1054,10 @@ class Installer:
                 need(False, 'Updated boot_a readback mismatch; restored original boot_a and ESP files')
 
         self.channel.reboot_bootloader()
-        identity_note = ('; identity added' if existing_identity is None
-                         else ('; identity upgraded to v2' if identity_changed else ''))
         boot_note = ('boot_a (Stage 0/UEFI) and ESP' if boot_target is not None
                      else ('ESP boot components' if changed else 'ESP'))
         print(boot_note + (' updated' if (changed or boot_target is not None) else ' unchanged') +
               ('; sensor pack added' if pack else '') +
-              identity_note +
               ('. Root and Data were not written.' if boot_target is not None
                else '. boot_a, Root and Data were not written.'))
         self.fb.run('reboot')

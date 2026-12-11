@@ -113,7 +113,7 @@ python3 tools/install --serial DEVICE_SERIAL --bundle /path/to/build/bundle-maco
 | ESP 上的 `BOOT.BIN`、`VERSION`、`UniXNU.efi`（及含 Linux 时的 `Ext4Dxe.efi`） | 旧的 `BOOT.BIN` 与 `UniXNU.efi` 先轮转为 `BOOT.PREV.BIN` 与 `UniXNU.prev.efi`，再原子写入新版本 |
 | `boot_a` | 与新包一致时不动；若 `stage0` 或板级 UEFI 有变化且当前带统一 Stage 0，则先备份旧 `boot_a` 并将 RAM 安装环境停泊进 `boot_a`，自动保留原有 Android 内核（如有）重新挂载、`fastboot boot` 临时试跑并校验 PMIC SDAM2 启动守卫计数清零后，写入新 `boot_a` 并做全分区 SHA-256 读回核对 |
 | ESP 上的 `EFI/UniXNU/unixnu.toml` | 保留用户已有的菜单配置，升级不改写也不补写 |
-| ESP 上的其他固件、校准文件和身份文件 | 保留；没有传感器校准包时补写；身份文件缺失时生成 v2，若是旧版 v1 则保留原有 ECID 与 Wi‑Fi 地址、补齐序列号和 MLB 后升级为 v2，在更新启动组件之前写入 |
+| ESP 上的其他固件、校准文件和身份文件 | 保留；没有传感器校准包时补写 |
 | NVRAM（`macos_nvram`）、系统盘（`macos`，含你的文件和设置）、Android、Linux、分区表 | 不动 |
 
 项目自己的组件（图形插件、Wi‑Fi 和蓝牙服务、相机应用、命令行工具、外设固件）在 `BOOT.BIN` 的只读项目映像里，装在 `/opt/erhai`；`/usr/local/bin` 里的命令和“应用程序”里的应用是指向它的链接，每次启动时自动核对，这些目录照常可写。
@@ -133,7 +133,7 @@ python3 tools/install update --serial DEVICE_SERIAL --bundle /path/to/new-bundle
   --work /path/to/private-update --execute
 ```
 
-两条命令都先显示已装的版本和新版本，包括项目映像的标识 `project_sha256`。执行时先把旧的 ESP 启动组件备份到 `--work/update-backup/<时间>/`（每次升级一个目录，同一个 `--work` 可以反复使用）；若 ESP 上缺少身份文件或仍为旧版 v1，则先在保留原有 ECID 与 Wi‑Fi 地址的前提下写出 v2 身份文件，再将旧 `BOOT.BIN` / `UniXNU.efi` 轮转为 `.PREV`，写 `.NEW` 文件、同步并改名；若新包的 `stage0` 或板级 UEFI 与当前 `boot_a` 不同，还会先备份旧 `boot_a` 并将 RAM 安装环境停泊进 `boot_a`，经 `fastboot boot` 临时试跑与 PMIC SDAM2 启动守卫计数校验后写入新 `boot_a` 并做全分区 SHA-256 读回（失败则自动回滚 ESP `.PREV` 与原 `boot_a`）；缺少传感器校准包时一并补写。完成后平板自动重启进新版本。旧写法 `--erase-android` 在这里和 `--execute` 等效。
+两条命令都先显示已装的版本和新版本，包括项目映像的标识 `project_sha256`。执行时先把旧的 ESP 启动组件备份到 `--work/update-backup/<时间>/`（每次升级一个目录，同一个 `--work` 可以反复使用）；再将旧 `BOOT.BIN` / `UniXNU.efi` 轮转为 `.PREV`，写 `.NEW` 文件、同步并改名；若新包的 `stage0` 或板级 UEFI 与当前 `boot_a` 不同，还会先备份旧 `boot_a` 并将 RAM 安装环境停泊进 `boot_a`，经 `fastboot boot` 临时试跑与 PMIC SDAM2 启动守卫计数校验后写入新 `boot_a` 并做全分区 SHA-256 读回（失败则自动回滚 ESP `.PREV` 与原 `boot_a`）；缺少传感器校准包时一并补写。完成后平板自动重启进新版本。旧写法 `--erase-android` 在这里和 `--execute` 等效。
 
 **回退**：新版本连续启动失败时会自动回退到 `.PREV` 载荷并停在菜单（见[启动守卫与回退](ARCHITECTURE.md#启动守卫与回退)）；也可以保留旧的安装包，用旧安装包再运行一次 `update` 换回旧版。
 
@@ -173,7 +173,7 @@ python3 tools/install --serial DEVICE_SERIAL --bundle /path/to/new-bundle \
 | `backup/android/` | 原厂 Android 的这三个启动分区 | 恢复 Android；带 Android 形态在主机合成 `boot_a` |
 | `install-state.json` | 安装做到了哪一步 | 安装中断后续跑 |
 | `identity/IDENTITY.BIN` | 安装时为这台平板生成的 v2 身份（ECID、Wi‑Fi 地址/ROM、序列号和 MLB） | 记录；ESP 上的身份文件丢了时可以照它补回 |
-| `update-backup/<时间>/` | 每次升级前的 `BOOT.BIN`、`VERSION`、`UniXNU.efi` 等 ESP 组件（以及发生变化时备份的旧 `boot_a.img`）；升级补写或升级 v1 身份时备份的 `IDENTITY.BIN.prev` 与写出的 `IDENTITY.BIN` | 升级以后出问题时对照、回退 |
+| `update-backup/<时间>/` | 每次升级前的 `BOOT.BIN`、`VERSION`、`UniXNU.efi` 等 ESP 组件（以及发生变化时备份的旧 `boot_a.img`） | 升级以后出问题时对照、回退 |
 
 要保留每次安装和升级的整个 `--work` 目录，以及对应的安装包（恢复时要用里面的 RAM 安装环境 `installer.img`）。这些备份是恢复 Android 的唯一依据，只有分区表和启动分区，**不含你的文件**。B 槽不是回退方案。
 

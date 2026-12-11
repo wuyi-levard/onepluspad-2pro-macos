@@ -160,9 +160,10 @@ INSTALLED_IDENTITY = identity.pack(
 )
 
 
-def pack_identity_v1(ecid, mac):
-    body = b'DRID' + struct.pack('<HH', 1, 0) + ecid + mac + bytes(6)
-    return body + struct.pack('<I', zlib.crc32(body))
+# The 32-byte version 1 record: magic, version 1, ECID, Wi-Fi MAC, six zero bytes, CRC-32.
+VERSION_1_BODY = (b'DRID' + struct.pack('<HH', 1, 0) + bytes.fromhex('1122334455667788') + bytes.fromhex('020000000001')
+                  + bytes(6))
+VERSION_1_IDENTITY = VERSION_1_BODY + struct.pack('<I', zlib.crc32(VERSION_1_BODY))
 ANDROID_SOC0 = dict(hw_platform=b'MTP\n', platform_subtype=b'Unknown\n', platform_subtype_id=b'0\n',
                     platform_version=b'65536\n', revision=b'2.0\n', soc_id=b'639\n')
 
@@ -832,15 +833,20 @@ class Acceptance(unittest.TestCase):
         return app
 
     def test_keeping_android_and_linux_keeps_the_identity_or_refuses(self):
-        ecid, mac = bytes.fromhex('8877665544332211'), bytes.fromhex('020000000002')
-        # A v1 identity is kept as update keeps it: its ECID and Wi-Fi address in a v2 file. Without a menu of the
-        # user's, the ESP keeps the bundle's: nothing is written over it.
+        tablet = identity.pack(bytes.fromhex('8877665544332211'), bytes.fromhex('020000000002'), 'C02ABCDEF2',
+                               'C021234567890ABCE')
+        # The tablet's identity is written back as it was. Without a menu of the user's, the ESP keeps the bundle's:
+        # nothing is written over it.
         self.log = io.StringIO()
-        app = self.keep_app('v1', installed_table(), self.hooked_android_boot)
-        app.channel.files['/run/esp/' + identity.FILE] = pack_identity_v1(ecid, mac)
+        app = self.keep_app('kept', installed_table(), self.hooked_android_boot)
+        app.channel.files['/run/esp/' + identity.FILE] = tablet
         del app.channel.files['/run/esp/' + main.MENU]
         self.run_app(app)
-        self.assertEqual(identity.unpack(app.channel.files['/run/esp/' + identity.FILE])[:2], (ecid, mac))
+        self.assertEqual(app.channel.files['/run/esp/' + identity.FILE], tablet)
+        self.assertEqual(identity.unpack(app.channel.files['/run/esp/' + identity.FILE])[:2],
+                         (bytes.fromhex('8877665544332211'), bytes.fromhex('020000000002')))
+        self.assertEqual((app.work / 'identity/IDENTITY.BIN').read_bytes(), tablet)
+        self.assertEqual((app.work / 'kept/IDENTITY.BIN.prev').read_bytes(), tablet)
         self.assertNotIn('/run/esp/' + main.MENU, app.channel.files)
         self.assertNotIn('UPLOAD /run/unixnu.toml', app.channel.commands)
         # Every installation writes an identity: an ESP without a readable one is refused, in the read-only plan
@@ -860,6 +866,12 @@ class Acceptance(unittest.TestCase):
                         self.run_app(app)
                     self.assertFalse(self.writes(app))
                     self.assertFalse((app.work / 'identity').exists())
+        # A version 1 record is not taken either.
+        app = self.keep_app('version-1', installed_table(), self.hooked_android_boot)
+        app.channel.files['/run/esp/' + identity.FILE] = VERSION_1_IDENTITY
+        with self.assertRaisesRegex(ValueError, 'holds an unreadable .*Not a version 2 identity file'):
+            self.run_app(app)
+        self.assertFalse(self.writes(app))
 
     def test_keeping_android_and_linux_refuses_to_add_or_drop_android(self):
         # The layout must start the systems boot_a starts: a hooked boot_a with Android and a layout without, or the
@@ -1581,14 +1593,14 @@ class Acceptance(unittest.TestCase):
         app = self.app(apply=True, table=stock_table())
         path = app.work / 'identity/IDENTITY.BIN'
         path.parent.mkdir(parents=True)
-        data = identity.ensure(None)
+        data = identity.generate()
         path.write_bytes(data)
         self.run_app(app)
         self.assertEqual(path.read_bytes(), data)
         self.assertEqual(app.channel.files['/run/esp/' + identity.FILE], data)
 
     def test_install_rejects_invalid_work_identity(self):
-        data = identity.ensure(None)
+        data = identity.generate()
         for case, record, error in (
             ('checksum', data[:-1] + bytes([data[-1] ^ 1]), 'Identity file checksum differs'),
             ('truncated', data[:-1], 'Not a version 2 identity file'),
@@ -1605,52 +1617,33 @@ class Acceptance(unittest.TestCase):
                 self.assertFalse(self.writes(app))
                 self.assertEqual(path.read_bytes(), record)
 
-    def test_update_keeps_the_identity_and_adds_a_missing_one(self):
-        v1_ecid, v1_mac = bytes.fromhex('1122334455667788'), bytes.fromhex('020000000001')
-        v1_identity = pack_identity_v1(v1_ecid, v1_mac)
-        for case in ('v2', 'v1', 'missing'):
+    def test_update_leaves_the_identity(self):
+        # Every installation writes the identity; update neither reads nor rewrites what the ESP holds.
+        for case, installed in (('v2', INSTALLED_IDENTITY), ('version-1', VERSION_1_IDENTITY), ('missing', None)):
             with self.subTest(case=case):
                 self.log = io.StringIO()
                 app = self.app(action='update', apply=True, layout='linux-macos')
                 app.args.work = app.work = self.root / f'update-identity-{case}'
-                if case == 'missing':
+                if installed is None:
                     del app.channel.files['/run/esp/' + identity.FILE]
-                elif case == 'v1':
-                    app.channel.files['/run/esp/' + identity.FILE] = v1_identity
-                self.run_app(app)
-                written = app.channel.files['/run/esp/' + identity.FILE]
-                self.assertEqual(app.channel.files['/run/esp/EFI/DARWIN/BOOT.BIN'], app.file('payload').read_bytes())
-                if case == 'v2':
-                    self.assertEqual(written, INSTALLED_IDENTITY)
-                    self.assertFalse(any('IDENTITY' in c for c in app.channel.commands if c.startswith(('UPLOAD', 'cp '))))
-                    self.assertNotIn('identity added', self.log.getvalue())
-                    self.assertNotIn('identity upgraded', self.log.getvalue())
                 else:
-                    run, = (app.work / 'update-backup').iterdir()
-                    self.assertEqual(written, (run / 'IDENTITY.BIN').read_bytes())
-                    ecid, mac, serial, mlb = identity.unpack(written)
-                    self.assertEqual(len(serial), identity.SERIAL_LEN)
-                    self.assertEqual(len(mlb), identity.MLB_LEN)
-                    # Identity must be written before BOOT.BIN / UniXNU.efi (the new loader only accepts v2).
-                    id_write = next(i for i, c in enumerate(app.channel.commands)
-                                    if '/run/esp/' + identity.FILE + '.NEW' in c)
-                    boot_write = next(i for i, c in enumerate(app.channel.commands)
-                                      if '/run/esp/EFI/DARWIN/BOOT.BIN.NEW' in c)
-                    self.assertLess(id_write, boot_write)
-                    if case == 'v1':
-                        self.assertEqual((run / 'IDENTITY.BIN.prev').read_bytes(), v1_identity)
-                        self.assertEqual((ecid, mac), (v1_ecid, v1_mac))
-                        self.assertIn('identity upgraded to v2', self.log.getvalue())
-                    else:
-                        self.assertIn('identity added', self.log.getvalue())
-
-        # Corrupt existing identity is refused without touching the ESP (never silently regenerate ECID).
-        corrupt_app = self.app(action='update', apply=True, layout='linux-macos')
-        corrupt_app.args.work = corrupt_app.work = self.root / 'update-identity-corrupt'
-        corrupt_app.channel.files['/run/esp/' + identity.FILE] = b'DRID' + bytes(60)
-        with self.assertRaises(ValueError):
-            self.run_app(corrupt_app)
-        self.assertFalse(self.writes(corrupt_app))
+                    app.channel.files['/run/esp/' + identity.FILE] = installed
+                self.run_app(app)
+                self.assertEqual(app.channel.files['/run/esp/EFI/DARWIN/BOOT.BIN'], app.file('payload').read_bytes())
+                self.assertEqual(app.channel.files.get('/run/esp/' + identity.FILE), installed)
+                self.assertFalse(any(identity.FILE in c for c in app.channel.commands))
+                self.assertFalse(any('IDENTITY' in c for c in app.channel.commands if c.startswith(('UPLOAD', 'cp '))))
+                self.assertNotIn('identity added', self.log.getvalue())
+                self.assertNotIn('identity upgraded', self.log.getvalue())
+                run, = (app.work / 'update-backup').iterdir()
+                self.assertFalse(list(run.glob('IDENTITY*')))
+                self.assertFalse((app.work / 'identity').exists())
+        # The read-only plan names no identity step.
+        self.log = io.StringIO()
+        app = self.app(action='update', layout='linux-macos')
+        self.run_app(app)
+        self.assertNotIn('IDENTITY', self.log.getvalue())
+        self.assertFalse(self.writes(app))
 
     def test_identity_file_layout(self):
         ecid, mac = bytes.fromhex('0102030405060708'), bytes.fromhex('0a0b0c0d0e0f')
@@ -1665,27 +1658,25 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(data[55:60], bytes(5))
         self.assertEqual(struct.unpack_from('<I', data, 60)[0], zlib.crc32(data[:60]))
         self.assertEqual(identity.unpack(data), (ecid, mac, serial, mlb))
-        self.assertEqual(identity.ensure(data), data)
-
-        # ensure() upgrades v1 to v2 preserving ECID and MAC, and generates valid v2 from None.
-        upgraded = identity.ensure(pack_identity_v1(ecid, mac))
-        u_ecid, u_mac, u_serial, u_mlb = identity.unpack(upgraded)
-        self.assertEqual((u_ecid, u_mac), (ecid, mac))
-        self.assertEqual(len(u_serial), identity.SERIAL_LEN)
-        self.assertEqual(len(u_mlb), identity.MLB_LEN)
-        fresh = identity.ensure(None)
+        with self.assertRaisesRegex(ValueError, 'Not a version 2 identity file'):
+            identity.unpack(VERSION_1_IDENTITY)
+        fresh = identity.generate()
+        self.assertEqual(len(fresh), identity.BYTES)
         f_ecid, f_mac, f_serial, f_mlb = identity.unpack(fresh)
         self.assertTrue(any(f_ecid))
         self.assertEqual(f_mac[0] & 3, 2)
         self.assertEqual(len(f_serial), identity.SERIAL_LEN)
         self.assertEqual(len(f_mlb), identity.MLB_LEN)
+        # Each installation's identity is its own.
+        a_ecid, a_mac, a_serial, a_mlb = identity.unpack(identity.generate())
+        self.assertNotEqual(a_ecid, f_ecid)
+        self.assertNotEqual(a_mac, f_mac)
+        self.assertNotEqual(a_serial, f_serial)
+        self.assertNotEqual(a_mlb, f_mlb)
 
-        for bad in (data[:63], pack_identity_v1(ecid, mac), data[:20] + b'\xff' + data[21:], b'DRIE' + data[4:]):
-            with self.assertRaises(ValueError):
-                identity.unpack(bad)
         for bad in (data[:63], data[:20] + b'\xff' + data[21:], b'DRIE' + data[4:]):
             with self.assertRaises(ValueError):
-                identity.ensure(bad)
+                identity.unpack(bad)
         for bad_ecid, bad_mac, bad_s, bad_m in (
             (bytes(8), bytes.fromhex('020000000001'), serial, mlb),
             (b'\1' * 8, bytes.fromhex('010000000001'), serial, mlb),

@@ -155,7 +155,7 @@ python3 tools/install update \
 
 执行流程：
 1. 先把 ESP 上将被替换的文件（以及旧 `boot_a.img`，如有变化）备份到 `--work/update-backup/<时间戳>/`；
-2. 若缺失传感器包则尝试提取生成，若 `IDENTITY.BIN` 缺失或为 v1 则先无损升级为 v2；
+2. 若缺失传感器包则尝试提取生成；
 3. 轮转旧 `BOOT.BIN` / `UniXNU.efi` 为 `.PREV`，原子写入新版文件（不修改用户已定制的 `EFI/UniXNU/unixnu.toml`）；
 4. 若 `stage0` 或板级 UEFI 发生变化，自动在主机用原 `boot_a` 内核（含 Android 时保留原厂 Android 内核）重挂生成新版 `boot_a`，先将 RAM 安装环境停泊进 `boot_a`，再用 `fastboot boot` 临时试跑新版 `boot_a` 并校验 PMIC SDAM2 启动守卫计数清零，验证通过后再写入 `boot_a` 并做全分区 SHA-256 读回核对；试跑或读回失败会自动回滚 ESP `.PREV` 与原 `boot_a`。
 
