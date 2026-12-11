@@ -133,7 +133,7 @@ python3 tools/install update --serial DEVICE_SERIAL --bundle /path/to/new-bundle
   --work /path/to/private-update --execute
 ```
 
-两条命令都先显示已装的版本和新版本，包括项目映像的标识 `project_sha256`。执行时先把旧的 ESP 启动组件备份到 `--work/update-backup/<时间>/`（每次升级一个目录，同一个 `--work` 可以反复使用）；再将旧 `BOOT.BIN` / `UniXNU.efi` 轮转为 `.PREV`，写 `.NEW` 文件、同步并改名；若新包的 `stage0` 或板级 UEFI 与当前 `boot_a` 不同，还会先备份旧 `boot_a` 并将 RAM 安装环境停泊进 `boot_a`，经 `fastboot boot` 临时试跑与 PMIC SDAM2 启动守卫计数校验后写入新 `boot_a` 并做全分区 SHA-256 读回（失败则自动回滚 ESP `.PREV` 与原 `boot_a`）；缺少传感器校准包时一并补写。完成后平板自动重启进新版本。旧写法 `--erase-android` 在这里和 `--execute` 等效。
+两条命令都先显示已装的版本和新版本，包括项目映像的标识 `project_sha256`。执行时先把旧的 ESP 启动组件备份到 `--work/update-backup/<时间>/`（每次升级一个目录，同一个 `--work` 可以反复使用）；再将旧 `BOOT.BIN` / `UniXNU.efi` 轮转为 `.PREV`，写 `.NEW` 文件、同步并改名；若新包的 `stage0` 或板级 UEFI 与当前 `boot_a` 不同，还会先备份旧 `boot_a` 并将 RAM 安装环境停泊进 `boot_a`，经 `fastboot boot` 临时试跑与 PMIC SDAM2 启动守卫计数校验后写入新 `boot_a` 并做全分区 SHA-256 读回（失败则自动回滚 ESP `.PREV` 与原 `boot_a`）；缺少传感器校准包时一并补写。完成后平板自动重启进新版本。
 
 **回退**：新版本连续启动失败时会自动回退到 `.PREV` 载荷并停在菜单（见[启动守卫与回退](ARCHITECTURE.md#启动守卫与回退)）；也可以保留旧的安装包，用旧安装包再运行一次 `update` 换回旧版。
 

@@ -117,7 +117,6 @@ class Installer:
         self.work = args.work.resolve()
         self.bundle = args.bundle.resolve() if args.bundle else None
         self.manifest = json.loads((self.bundle / 'install.json').read_text()) if self.bundle else None
-        # update writes only the ESP: --execute; --erase-android remains its alias.
         self.apply = args.erase_android or args.execute
         self.verified = set()
         self.board_toml = Path(board_toml)
@@ -1139,6 +1138,8 @@ def cli(argv=None):
         p.error('inspect is always read-only; omit --erase-android and --execute')
     if args.keep_android_linux and (args.action != 'install' or args.erase_android):
         p.error('--keep-android-linux applies to install, which then erases no Android data and executes with --execute')
+    if args.erase_android and args.action == 'update':
+        p.error('update erases nothing and executes with --execute')
     if args.execute and args.action not in ('update', 'resume') and not args.keep_android_linux:
         p.error('--execute applies to update and install --keep-android-linux; install, resume and restore-android '
                 'need --erase-android')

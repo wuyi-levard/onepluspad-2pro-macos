@@ -1774,18 +1774,15 @@ class Acceptance(unittest.TestCase):
 
     def test_execute_switch(self):
         base = ['--serial', SERIAL, '--bundle', str(self.bundle), '--work', str(self.root / 'cli')]
-        for argv in (['update', *base, '--execute'], ['update', *base, '--erase-android']):
-            with patch.object(main, 'Installer') as installer:
-                main.cli(argv)
-            args = installer.call_args[0][0]
-            self.assertTrue(args.execute or args.erase_android)
-        for argv in (['install', *base, '--keep-android-linux', '--execute'], ['resume', *base, '--execute']):
+        for argv in (['update', *base, '--execute'], ['install', *base, '--keep-android-linux', '--execute'],
+                     ['resume', *base, '--execute']):
             with patch.object(main, 'Installer') as installer:
                 main.cli(argv)
             self.assertTrue(installer.call_args[0][0].execute)
+            self.assertFalse(installer.call_args[0][0].erase_android)
         for argv in (['install', *base, '--execute'], ['inspect', *base, '--execute'],
                      ['install', *base, '--keep-android-linux', '--erase-android'],
-                     ['update', *base, '--keep-android-linux', '--execute']):
+                     ['update', *base, '--keep-android-linux', '--execute'], ['update', *base, '--erase-android']):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 main.cli(argv)
 
