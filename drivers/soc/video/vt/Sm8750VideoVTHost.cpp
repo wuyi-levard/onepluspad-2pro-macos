@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro commit 3365412ecd7bfe63fd7a7c83e309a25c8bec6119
 // Copyright (c) 2026 Leo Zhang.
-// Native V6 endpoint of the approved UniXNU VT frontend (vt/UPSTREAM).
-// Exclusive stream supporting H.264, HEVC, VP9, and AV1 up to SM8750 Iris hardware limits.
-// validates and enqueues. The worker pumps HFI during asynchronous guest waits;
-// output lookups/maps are scoped to a copy. Synchronous completion stays on the worker.
+// VideoToolbox paravirtual decoder host on the Iris VPU: H.264, HEVC, VP9 and AV1, one stream at a time.
 #include <IOKit/IOLib.h>
 #include <LogLine.h>
 #include <sys/proc.h>
@@ -119,9 +116,7 @@ bool lookupSurface(Session *s,uint32_t id,sm8750video::vtsurface::Caller &c){
   if(contract::surface(c.layout,s->config.s.width,s->config.s.height,s->config.pixelFormat()))return true;
   sm8750video::vtsurface::release(c);failure(s,42,kBadData);return false;
 }
-// Copy decoded active samples into a prepared destination descriptor via XNU's
-// cacheable physical aperture (no per-frame kernel VM mapping or page faults),
-// then clean and invalidate every written span to PoC for non-coherent readers.
+// Through the cacheable physical aperture, cleaning each written span to PoC for non-coherent readers.
 bool copyToDescriptor(const Frame &f,const contract::Surface &v,IOMemoryDescriptor *md,uint64_t baseOff){
   if(!f.cpu||!md||baseOff>md->getLength()||v.size>md->getLength()-baseOff)return false;
   struct PhysicalWindow {
@@ -239,9 +234,8 @@ bool deliverStageA(Session *s,uint32_t surfaceID,const uint8_t uuid[16],bool has
   emitFrame(s,ok?0:kDecodeError,hasSurface?uuid:nullptr);
   return true;
 }
-// Caller holds the session lock. A deferred success becomes DMA-eligible only
-// after its actual reply is in the receive queue. Never wait inside selector3:
-// its caller holds the guest send mutex needed by Dbuf/Demt acknowledgement.
+// Caller holds the session lock. Never wait inside selector3: its caller holds the guest send mutex
+// that Dbuf/Demt acknowledgement needs.
 bool answerAdmission(Session *s,sm8750video::stream::Record &f,uint64_t id,bool deferred=false){
   // Cancellation may have happened between the worker's loop check and this
   // lock acquisition. Test it atomically with success enqueue/publication.
@@ -492,9 +486,8 @@ void worker(void *arg,wait_result_t){
         }
       }
     }
-    // Submit the oldest accepted AU, or complete a dropped initial RASL frame
-    // directly with a null image without touching HFI or Dbuf. EBD releases
-    // DMA input, never frame credit.
+    // A dropped initial RASL frame completes with a null image without HFI or Dbuf; EBD frees DMA input,
+    // never frame credit.
     IOLockLock(s->lock);
     auto *queued=s->frames.nextQueued();int chosen=queued?int(queued-s->frames.frames):-1;
     const bool dropChosen=chosen>=0&&s->inputs[chosen].dropNoOutput;
@@ -539,10 +532,8 @@ void worker(void *arg,wait_result_t){
     }
     IOLockLock(s->lock);const bool finish=s->finishWanted;const bool rejectedPending=s->rejected.count!=0;IOLockUnlock(s->lock);
     if(finish&&chosen<0&&!s->current&&!s->zcDbufPending&&!s->frame.memory&&!s->frame.noOutput&&!rejectedPending){
-      // This endpoint requires decode-order output and one complete picture per
-      // AU. Keep pumping those pictures and their guest ACKs; Finish is a join,
-      // not EOS. Even preroll calls it with its ready first picture in flight.
-      // A stuck native picture still reaches the existing progress timeout.
+      // Finish is a join, not EOS: keep pumping pictures and guest ACKs (preroll calls it with its first
+      // picture in flight).
       IOLockLock(s->lock);const bool done=s->frames.pending==0;
       Header h;h.type=cc("dfin");h.request=s->finishRequest;memcpy(h.uuid,s->uuid,16);
       const bool answered=done&&!s->stopping&&!s->invalidating&&!s->firstError;
@@ -600,9 +591,8 @@ void worker(void *arg,wait_result_t){
     w.s64(cc(",frm"),int64_t(s->currentToken));w.s32(cc(",err"),kDecodeError);w.u32(cc(",inf"),3);
     IOLockUnlock(s->lock);send(s->client,w,b);IOLockLock(s->lock);
   }
-  // A synchronous original always has one reply owner, including cancel,
-  // native timeout, failed Dbuf/Demt send and failed guest ACK. Never emit a
-  // second frame after a Demt attempt or authorize a late successful reply.
+  // A synchronous original has exactly one reply owner on every path; never emit a second frame after a
+  // Demt attempt or allow a late successful reply.
   for(auto &f:s->frames.frames)if(f.phase!=sm8750video::stream::Phase::Free&&f.completion.synchronous){
     syncReply(s,f,kDecodeError);f.phase=sm8750video::stream::Phase::Emitted;
   }
@@ -749,9 +739,8 @@ int queue(Session *s,const uint8_t *m,uint32_t n,uint64_t request,contract::Inpu
   record->completion.begin(r.flags,request,nowMs());
   const unsigned index=unsigned(record-s->frames.frames);s->inputs[index]={input,normalized,allocSize,0,0,dropNoOutput};
   s->frameDbufSent[index]=false;
-  // Successful admission returns with the session lock held through reply
-  // enqueue/publication. Error paths unlock themselves. This also prevents an
-  // unrelated worker failure from settling an unpublished frame too early.
+  // Successful admission keeps the session lock through reply publication so a worker failure cannot
+  // settle an unpublished frame; error paths unlock themselves.
   droidvm_vthost_frames_in=droidvm_vthost_frames_in+1;return 0;
 }
 void inventory(Client *c,const Header &h) {

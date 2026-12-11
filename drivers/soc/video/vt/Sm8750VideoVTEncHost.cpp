@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Copyright (c) 2026 OnePlus Pad 2 Pro macOS Port Contributors.
-// Kernel VideoToolbox paravirtualized H.264/HEVC encoder host.
-// Uniformly serves all macOS clients (OBS, FFmpeg, QuickTime, WebRTC/Safari)
-// without process whitelists or blacklists.
+// VideoToolbox paravirtual H.264/HEVC encoder host, the same for every client.
 #include <IOKit/IOLib.h>
 #include <LogLine.h>
 #include <IOKit/IOService.h>
