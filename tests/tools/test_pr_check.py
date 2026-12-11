@@ -663,6 +663,40 @@ class PrCheckTests(unittest.TestCase):
             res = self.run_check(repo, '--base', 'main', '--no-tests')
             self.assertIn('FAIL dead ', res.stdout)
             self.assertIn('removes 1 assertion', res.stdout)
+    def test_removing_a_test_through_its_helpers_or_runner_with_the_code_is_not_a_deleted_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_sample_repo(tmp)
+            spdx = '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+            (repo / 'drivers/soc/a/tests').mkdir(parents=True)
+            (repo / 'drivers/soc/a/Gone.h').write_text(spdx + 'int gone(void);\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/Gone.c').write_text(spdx + '#include "Gone.h"\nint gone(void) { return 0; }\n',
+                                                     encoding='utf-8')
+            (repo / 'drivers/soc/a/Kept.c').write_text(spdx + 'int kept(void) { return 0; }\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/real.h').write_text(spdx + '#include "Gone.h"\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/sim.c').write_text(spdx + '#include "real.h"\nint main(void) { return gone(); }\n',
+                                                          encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/run.sh').write_text(
+                '#!/bin/sh\n# SPDX-License-Identifier: BSD-2-Clause-Patent\ncc "$D/Gone.c" tests/sim.c\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/run-kept.sh').write_text(
+                '#!/bin/sh\n# SPDX-License-Identifier: BSD-2-Clause-Patent\ncc "$D/Kept.c"\n', encoding='utf-8')
+            run_git(repo, 'add', '.')
+            run_git(repo, 'commit', '-q', '-m', 'base: a library, its tests and runners')
+            run_git(repo, 'checkout', '-q', '-b', 'remove')
+            run_git(repo, 'rm', '-q', 'drivers/soc/a/Gone.h', 'drivers/soc/a/Gone.c', 'drivers/soc/a/tests/real.h',
+                    'drivers/soc/a/tests/sim.c', 'drivers/soc/a/tests/run.sh')
+            message = ['-m', 'a: remove gone', '-m', 'Nothing builds Gone.c.']
+            run_git(repo, 'commit', '-q', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertNotIn('FAIL dead ', res.stdout)
+
+            # A runner of code that stays is still a deleted test.
+            run_git(repo, 'rm', '-q', 'drivers/soc/a/tests/run-kept.sh')
+            run_git(repo, 'commit', '-q', '--amend', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertIn('FAIL dead ', res.stdout)
+            self.assertIn('run-kept.sh', res.stdout)
+            self.assertNotIn('sim.c', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

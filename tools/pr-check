@@ -524,6 +524,31 @@ def _in_tree(rev, path):
     return git('rev-parse', '--verify', '-q', f'{rev}:{path}', check=False) is not None
 
 
+NAMED_SOURCE = re.compile(r'[\w.-]+\.(?:c|cc|cpp|h|hpp|m|mm)\b')
+
+
+def _indirect_subjects(rev, path, seen):
+    """The non-test files a test builds at rev: those it includes, also through its test headers, or, for a runner
+    script, the sources it names."""
+    here = os.path.dirname(path)
+    script = not path.endswith(('.c', '.cc', '.cpp', '.h', '.hpp', '.m', '.mm'))
+    found = []
+    for line in show(rev, path):
+        match = None if script else QUOTED_INCLUDE.match(line)
+        names = [os.path.basename(n) for n in NAMED_SOURCE.findall(line)] if script else [match.group(1)] if match else []
+        for name in names:
+            for directory in (here, os.path.dirname(here)):
+                candidate = os.path.normpath(os.path.join(directory, name))
+                if _in_tree(rev, candidate):
+                    if not is_test(candidate):
+                        found.append(candidate)
+                    elif candidate not in seen:
+                        seen.add(candidate)
+                        found += _indirect_subjects(rev, candidate, seen)
+                    break
+    return found
+
+
 def _subject_removed(rev, path):
     """A test deleted at rev with what it tests: a non-test file it includes is deleted at rev too, so it no longer
     builds. A test's header that includes none goes when nothing left in its directory includes it."""
@@ -537,6 +562,7 @@ def _subject_removed(rev, path):
                 if not is_test(candidate):
                     subjects.append(candidate)
                 break
+    subjects += _indirect_subjects(f'{rev}^', path, {path})
     if subjects:
         return not all(_in_tree(rev, s) for s in subjects)
     return path.endswith('.h') and git('grep', '-q', '-F', f'"{os.path.basename(path)}"', rev, '--', here,
