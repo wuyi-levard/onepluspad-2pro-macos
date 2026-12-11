@@ -536,6 +536,51 @@ paths = ["drivers/soc/power/"]
 run = "c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power -Idrivers/soc/power/pump -Idrivers/soc/power/protocol drivers/soc/power/tests/seam.cpp -o $OUT/t && $OUT/t"
 
 [[test]]
+name = "power-ucsi-contract"
+paths = ["drivers/soc/power/PianoPower/ChargeContract.h", "drivers/soc/power/PianoPower/tests/contract_host.cpp"]
+run = "c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower drivers/soc/power/PianoPower/tests/contract_host.cpp -o $OUT/t && $OUT/t"
+
+[[test]]
+name = "power-ucsi-init"
+paths = ["drivers/soc/power/PianoPower/ChargeContract.h", "drivers/soc/power/PianoPower/UsbcObservation.h", "drivers/soc/power/include/PianoUsbcContract.h", "drivers/soc/power/PianoPower/tests/contract_init_host.cpp"]
+run = "c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower -Idrivers/soc/power/include drivers/soc/power/PianoPower/tests/contract_init_host.cpp -o $OUT/t && $OUT/t"
+
+[[test]]
+name = "adsp-trace"
+paths = ["drivers/soc/power/PianoPower/AdspTrace.h", "drivers/soc/power/PianoPower/tests/trace_host.cpp"]
+run = "c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower drivers/soc/power/PianoPower/tests/trace_host.cpp -o $OUT/t && $OUT/t"
+
+[[test]]
+name = "adsp-observe"
+paths = ["drivers/soc/power/PianoPower/AdspObserve.h", "drivers/soc/power/PianoPower/AdspTrace.h", "drivers/soc/power/PianoPower/QcomGlink.h", "drivers/soc/power/PianoPower/tests/observe_host.cpp", "drivers/soc/power/include/PianoObserve.h",
+         "drivers/soc/sensors/PianoSensors/SensorsFaultObserve.h"]
+run = "c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower -Idrivers/soc/power/include drivers/soc/power/PianoPower/tests/observe_host.cpp -o $OUT/t && $OUT/t"
+
+[[test]]
+name = "adsp-glink-return"
+paths = ["drivers/soc/power/PianoPower/QcomGlink.c", "drivers/soc/power/PianoPower/QcomGlink.h", "drivers/soc/power/PianoPower/tests/glink_return_host.c"]
+run = "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower drivers/soc/power/PianoPower/tests/glink_return_host.c drivers/soc/power/PianoPower/QcomGlink.c -o $OUT/t && $OUT/t"
+
+[[test]]
+name = "adsp-port-events"
+paths = ["drivers/soc/power/PianoPower/PortEvents.c", "drivers/soc/power/PianoPower/PortEvents.h", "drivers/soc/power/PianoPower/tests/port_events_host.cpp", "drivers/soc/power/include/PianoAdspContract.h"]
+run = '''
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower -Idrivers/soc/power/include -DPIANO_PORT_EVENTS_TEST -c drivers/soc/power/PianoPower/PortEvents.c -o "$OUT/PortEvents.o"
+c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower -Idrivers/soc/power/include drivers/soc/power/PianoPower/tests/port_events_host.cpp "$OUT/PortEvents.o" -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "adsp-ports"
+paths = ["drivers/soc/power/PianoPower/QcomGlink.c", "drivers/soc/power/PianoPower/QcomGlink.h", "drivers/soc/power/PianoPower/QcomQrtr.c", "drivers/soc/power/PianoPower/QcomQrtr.h", "drivers/soc/power/PianoPower/QrtrPorts.c", "drivers/soc/power/PianoPower/QrtrPorts.h", "drivers/soc/power/PianoPower/AdspHealth.h",
+         "drivers/soc/power/PianoPower/tests/ports_host.cpp", "drivers/soc/power/include/PianoAdspContract.h"]
+run = '''
+for f in QcomGlink QcomQrtr QrtrPorts; do cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower -Idrivers/soc/power/include -c drivers/soc/power/PianoPower/$f.c -o "$OUT/$f.o"; done
+c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/PianoPower -Idrivers/soc/power/include drivers/soc/power/PianoPower/tests/ports_host.cpp "$OUT/QcomGlink.o" "$OUT/QcomQrtr.o" "$OUT/QrtrPorts.o" -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
 name = "pump-i2c"
 paths = ["drivers/soc/power/pump/"]
 run = "c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/pump drivers/soc/power/pump/tests/i2c.cpp -o $OUT/t && $OUT/t"

@@ -6,7 +6,7 @@
 #include <vector>
 #include <array>
 #include "../AdspObserve.h"
-#include "../../PianoSensors/SensorsFaultObserve.h"
+#include "../../../sensors/PianoSensors/SensorsFaultObserve.h"
 static void put(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;++i)p[i]=uint8_t(v>>(8*i));}
 static std::string decode(QcomGlink &g,const uint8_t *p,unsigned n,unsigned tail=0,unsigned length=0x4000) {
     char buffer[65536]={};pianoobserve::Text t={buffer,sizeof buffer};adspobserve::frames(t,g,p,n,tail,length);assert(!t.truncated);return buffer;
