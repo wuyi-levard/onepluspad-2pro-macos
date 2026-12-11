@@ -112,7 +112,7 @@ const ArStep *ar_capture_graph_steps(unsigned *count);
 /* ---- the period pump: a running stream keeps up to `depth` periods queued at the DSP, each slot of the mapped buffer written by the
  * owner before its WRITE goes out, refilled as WRITE_DONE returns it. A WRITE_DONE with an error, for an unknown slot, or a period out
  * longer than late_ms is an error: the owner then zeroes, aborts the sequence and powers the amplifiers down.
- * The capture pump (level 10) is the same with READs of empty slots to the capture stream's RD_SH module, answered by READ_DONE with
+ * The capture pump is the same with READs of empty slots to the capture stream's RD_SH module, answered by READ_DONE with
  * the bytes the DSP filled (data_bytes from offset into the slot); the owner copies them out before the slot goes out again. */
 #define AR_PUMP_MAX_SLOTS 16u
 typedef struct {
