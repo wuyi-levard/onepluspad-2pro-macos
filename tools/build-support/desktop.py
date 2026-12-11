@@ -56,9 +56,9 @@ RELOCATED_LIST = 'opt/erhai/share/relocated'
 
 
 def relocate(files, work):
-    """Move Project files out of shared directories; returns the list image/project-links.sh reads."""
+    """Move Project files out of shared directories; returns the list of links image/project-links.sh keeps."""
     moved = {}
-    entries = {}
+    links = {}
     for item in files:
         if item['volume'] != 'Project':
             continue
@@ -66,13 +66,14 @@ def relocate(files, work):
             if item['path'].startswith(old):
                 target = new + item['path'][len(old):]
                 moved['/' + item['path']] = '/' + target
-                # An application bundle is one entry: the bundle directory.
-                parts = 2 if old == 'Applications/' else None
-                head = '/'.join(item['path'].split('/')[:parts])
-                entries[head] = ('link' if link else 'move', new + head[len(old):])
+                if link:
+                    # An application bundle is one entry: the bundle directory.
+                    parts = 2 if old == 'Applications/' else None
+                    head = '/'.join(item['path'].split('/')[:parts])
+                    links[head] = new + head[len(old):]
                 item['path'] = target
                 break
-    if any(any(c in path for c in ' \t\n') for path in entries):
+    if any(any(c in path for c in ' \t\n') for path in links):
         raise ValueError('relocated paths must not contain white space')
     staging = work / 'relocated'
     for index, item in enumerate(files):
@@ -93,8 +94,8 @@ def relocate(files, work):
         item['source'] = str(copy)
     listing = staging / 'list'
     listing.parent.mkdir(parents=True, exist_ok=True)
-    listing.write_text(''.join(f'{kind}\t{old}\t{new}\n' for old, (kind, new) in sorted(entries.items())))
-    files.extend(dict(path=old, link='/' + new, volume='Data') for old, (kind, new) in sorted(entries.items()) if kind == 'link')
+    listing.write_text(''.join(f'{old}\t{new}\n' for old, new in sorted(links.items())))
+    files.extend(dict(path=old, link='/' + new, volume='Data') for old, new in sorted(links.items()))
     return listing
 
 
