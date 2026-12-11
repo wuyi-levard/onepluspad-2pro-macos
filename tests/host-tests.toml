@@ -248,6 +248,39 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-
 '''
 
 [[test]]
+name = "audio-gpr"
+paths = ["drivers/soc/audio/PianoAudio/PianoGpr.", "drivers/soc/audio/PianoAudio/tests/gpr_host.c"]
+run = "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all drivers/soc/audio/PianoAudio/tests/gpr_host.c drivers/soc/audio/PianoAudio/PianoGpr.c -o $OUT/t && $OUT/t"
+
+[[test]]
+name = "audio-audioreach"
+paths = ["drivers/soc/audio/PianoAudio/PianoAudioReach.", "drivers/soc/audio/PianoAudio/PianoGpr.", "drivers/soc/audio/board-header.py", "boards/erhai/board.toml", "drivers/soc/audio/PianoAudio/tests/audioreach_host.c"]
+run = '''
+python3 drivers/soc/audio/board-header.py boards/erhai/board.toml "$OUT/ErhaiAudioBoard.h"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$OUT" drivers/soc/audio/PianoAudio/tests/audioreach_host.c drivers/soc/audio/PianoAudio/PianoAudioReach.c drivers/soc/audio/PianoAudio/PianoGpr.c -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "audio-sequence"
+paths = ["drivers/soc/audio/PianoAudio/PianoAudioReach.", "drivers/soc/audio/PianoAudio/PianoGpr.", "drivers/soc/audio/board-header.py", "boards/erhai/board.toml", "drivers/soc/audio/PianoAudio/AudioSequence.", "drivers/soc/audio/PianoAudio/tests/sequence_host.c"]
+run = '''
+python3 drivers/soc/audio/board-header.py boards/erhai/board.toml "$OUT/ErhaiAudioBoard.h"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$OUT" drivers/soc/audio/PianoAudio/tests/sequence_host.c drivers/soc/audio/PianoAudio/AudioSequence.c drivers/soc/audio/PianoAudio/PianoAudioReach.c drivers/soc/audio/PianoAudio/PianoGpr.c -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "audio-control-wire"
+paths = ["drivers/soc/audio/PianoAudio/AudioControl.h", "drivers/soc/audio/PianoAudio/AudioControlNotification.h", "drivers/soc/audio/PianoAudio/tests/control_host.c", "drivers/soc/audio/tests/host/mach/"]
+run = "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/audio/tests/host drivers/soc/audio/PianoAudio/tests/control_host.c -lm -o $OUT/t && $OUT/t"
+
+[[test]]
+name = "audio-device-timing"
+paths = ["drivers/soc/audio/PianoAudio/AudioTiming.h", "drivers/soc/audio/PianoAudio/tests/timing_host.c"]
+run = "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all drivers/soc/audio/PianoAudio/tests/timing_host.c -o $OUT/t && $OUT/t"
+
+[[test]]
 name = "audio-aw88261-sysst"
 paths = ["drivers/soc/audio/AwSysst.h", "drivers/soc/audio/AwRegisters.h", "drivers/soc/audio/Aw88261.cpp", "drivers/soc/audio/tests/aw88261_sysst.cpp"]
 run = '''

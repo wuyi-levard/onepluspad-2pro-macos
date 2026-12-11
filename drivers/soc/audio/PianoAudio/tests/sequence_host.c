@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Host tests of the DSP exchange rule (AudioSequence.c) against a model of the DSP: piano's speaker plan comes up in the order the
-// design names, stops in exactly the reverse order, and on an error at any step (a refused command, a missing answer, a failed
-// amplifier start, the owner's abort, the DSP going down) undoes exactly what was done, the amplifiers first; the period pump.
-//   cc -std=c11 -Wall -Wextra -Werror sequence_host.c ../AudioSequence.c ../PianoAudioReach.c ../PianoGpr.c && ./a.out
+// AudioSequence.c against a model of the DSP: on an error at any step the speaker plan undoes exactly what was done, the
+// amplifiers first; the period pumps.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,11 +87,11 @@ static void drive(ArSeq *s, struct Dsp *d)
     CHECK(0);   // never more than 100 packets
 }
 
-static const char *kUp[] = {"PRM REQ 0x202 6144000", "OPEN 0x4005", "CFG 0x6050", "CFG 0x6051", "CFG 0x6052", "OPEN 0x4001",
-                            "CFG 0x6001", "CFG 0x6002", "CFG 0x6004", "MAP 0x19f000000", "PREPARE 0x4005", "PREPARE 0x4001",
-                            "START 0x4005", "START 0x4001", "AMPS ON"};
+static const char *kUp[] = {"PRM REQ 0x202 12288000", "OPEN 0x4010", "CFG 0x6100", "CFG 0x6101", "CFG 0x6102", "OPEN 0x4001",
+                            "CFG 0x6001", "CFG 0x6002", "CFG 0x6004", "MAP 0x19f000000", "PREPARE 0x4010", "PREPARE 0x4001",
+                            "START 0x4010", "START 0x4001", "AMPS ON"};
 // What undoes step i (by the step list), or null.
-static const char *kUndo[] = {"PRM REL 0x202", "CLOSE 0x4005", 0, 0, 0, "CLOSE 0x4001", 0, 0, 0, "UNMAP 0x77", 0, 0, "STOP 0x4005",
+static const char *kUndo[] = {"PRM REL 0x202", "CLOSE 0x4010", 0, 0, 0, "CLOSE 0x4001", 0, 0, 0, "UNMAP 0x77", 0, 0, "STOP 0x4010",
                               "STOP 0x4001", "AMPS OFF"};
 enum {kSteps = sizeof kUp / sizeof kUp[0]};
 

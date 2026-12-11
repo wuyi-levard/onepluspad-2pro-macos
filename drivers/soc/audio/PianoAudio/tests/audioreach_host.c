@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Host tests of piano's graph manager commands (PianoAudioReach.c): packet sizes, parameter block layout and the fields the DSP reads,
-// checked against the layout the DSP's reference client produces for the graphs Ubuntu runs on piano (Xiaomi-Pad-8-Pro.m4), and a
-// few packets compared byte for byte with hand-assembled ones. The harness (blocks(), CHECK) is UniXNU-sheng's tests/audioreach_host.c.
+// PianoAudioReach.c's packets for the board's graphs (board.toml's TDM frame and speaker mix), a few byte for byte against
+// hand-assembled ones. The harness (blocks(), CHECK) is UniXNU-sheng's tests/audioreach_host.c.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +43,7 @@ int main(void)
 {
     uint8_t b[GPR_MAX_PACKET];
     uint32_t iid[8], id[8], off[8], sz[8];
-    const ArFormat stream4 = {48000, 16, 4}, slots = {48000, 32, 4}, mic = {48000, 16, 2};
+    const ArFormat stream4 = {48000, 16, 4}, slots = {48000, 32, ERHAI_AUDIO_TDM_SLOTS}, mic = {48000, 16, 2};
     GprPacket p;
 
     /* ---- the speaker device graph: LOG -> MFC -> TDM sink; subgraph TX, playback, low latency; container at the stream position. */
@@ -79,30 +78,35 @@ int main(void)
     link_at(b, off[4], 2, AR_IID_PLAY_CNV, AR_IID_PLAY_LOG);
     link_at(b, off[4], 3, AR_IID_PLAY_LOG, AR_IID_SPK_LOG);
 
-    /* ---- the TDM sink: interface, hardware endpoint format, frame size factor. */
+    /* ---- the TDM sink: interface, hardware endpoint format, frame size factor, clock and lane settings. */
     ArTdm t;
     ar_piano_tdm(&t);
-    CHECK(t.lpaif_type == 0 && t.intf_idx == 1 && t.sync_src == 1 && t.data_out_enable == 1 && t.slot_mask == 0xf && t.slots == 4);
-    CHECK(t.slot_width == 32 && t.sync_mode == 1 && t.invert_sync == 0 && t.data_delay == 1);
-    CHECK(AR_TDM_BIT_CLOCK == 48000u * 4u * 32u);
+    CHECK(t.lpaif_type == 0 && t.intf_idx == 1 && t.sync_src == 1 && t.data_out_enable == 1 && t.slot_mask == 0xff && t.slots == 8);
+    CHECK(t.slot_width == 32 && t.sync_mode == 0 && t.invert_sync == 0 && t.data_delay == 0);
+    CHECK(AR_TDM_BIT_CLOCK == 48000u * 8u * 32u);
     n = ar_config_speaker_tdm(b, sizeof b, AR_PORT_APM, 9, &t, &slots);
-    CHECK(n && blocks(b, n, iid, id, off, sz, 8) == 3);
+    CHECK(n && blocks(b, n, iid, id, off, sz, 8) == 5);
     CHECK(iid[0] == AR_IID_SPK_TDM && id[0] == 0x0800101B && sz[0] == 32);
     CHECK(le32(b + off[0]) == 0 && le32(b + off[0] + 4) == 1 && le16(b + off[0] + 8) == 1 && le16(b + off[0] + 10) == 1);
-    CHECK(le32(b + off[0] + 12) == 0xf && le16(b + off[0] + 16) == 4 && le16(b + off[0] + 18) == 32 && le16(b + off[0] + 20) == 1);
-    CHECK(le16(b + off[0] + 22) == 0 && le16(b + off[0] + 24) == 1 && le16(b + off[0] + 26) == 0 && le32(b + off[0] + 28) == 0);
+    CHECK(le32(b + off[0] + 12) == 0xff && le16(b + off[0] + 16) == 8 && le16(b + off[0] + 18) == 32 && le16(b + off[0] + 20) == 0);
+    CHECK(le16(b + off[0] + 22) == 0 && le16(b + off[0] + 24) == 0 && le16(b + off[0] + 26) == 0 && le32(b + off[0] + 28) == 0);
     CHECK(iid[1] == AR_IID_SPK_TDM && id[1] == 0x08001017 && sz[1] == 16 && le32(b + off[1]) == 48000 && le16(b + off[1] + 4) == 32 &&
-          le16(b + off[1] + 6) == 4 && le32(b + off[1] + 8) == 1);
+          le16(b + off[1] + 6) == 8 && le32(b + off[1] + 8) == 1);
     CHECK(id[2] == 0x08001018 && sz[2] == 8 && le32(b + off[2]) == 1);
+    CHECK(id[3] == 0x0800113c && sz[3] == 16 && !le32(b + off[3]) && !le32(b + off[3] + 4) && !le32(b + off[3] + 8) && !le32(b + off[3] + 12));
+    CHECK(id[4] == 0x0800106a && sz[4] == 4 && le32(b + off[4]) == 2);
     CHECK(ar_config_speaker_tdm(b, sizeof b, AR_PORT_APM, 9, &t, &stream4) == 0);   /* 16-bit data does not fit 32-bit slots */
     ArTdm three = t; three.slots = 3;
     CHECK(ar_config_speaker_tdm(b, sizeof b, AR_PORT_APM, 9, &three, &slots) == 0);
 
-    /* ---- the MFC: the slots' format and channel types FL FR LS RS (top left, top right, bottom left, bottom right). */
+    /* ---- the MFC: the slots' format and channel types, then board.toml's mix of the stream into the slots. */
     n = ar_config_speaker_mfc(b, sizeof b, AR_PORT_APM, 10, &slots);
-    CHECK(n && blocks(b, n, iid, id, off, sz, 8) == 1 && iid[0] == AR_IID_SPK_MFC && id[0] == 0x08001024 && sz[0] == 16);
-    CHECK(le32(b + off[0]) == 48000 && le16(b + off[0] + 4) == 32 && le16(b + off[0] + 6) == 4);
-    CHECK(le16(b + off[0] + 8) == 1 && le16(b + off[0] + 10) == 2 && le16(b + off[0] + 12) == 4 && le16(b + off[0] + 14) == 5);
+    CHECK(n && blocks(b, n, iid, id, off, sz, 8) == 2 && iid[0] == AR_IID_SPK_MFC && id[0] == 0x08001024 && sz[0] == 24);
+    CHECK(le32(b + off[0]) == 48000 && le16(b + off[0] + 4) == 32 && le16(b + off[0] + 6) == 8);
+    static const uint16_t types8[8] = {1, 2, 6, 3, 4, 5, 8, 9};
+    for (unsigned i = 0; i < 8; ++i) CHECK(le16(b + off[0] + 8 + 2 * i) == types8[i]);
+    CHECK(iid[1] == AR_IID_SPK_MFC && id[1] == 0x0800101f && sz[1] == sizeof erhai_speaker_mix);
+    for (unsigned i = 0; i < sizeof erhai_speaker_mix / sizeof *erhai_speaker_mix; ++i) CHECK(le32(b + off[1] + 4 * i) == erhai_speaker_mix[i]);
     const ArFormat bad = {48000, 24, 4}, three_ch = {48000, 16, 3};
     CHECK(ar_config_speaker_mfc(b, sizeof b, AR_PORT_APM, 10, &bad) == 0 && ar_config_speaker_mfc(b, sizeof b, AR_PORT_APM, 10, &three_ch) == 0);
 
@@ -142,8 +146,8 @@ int main(void)
     CHECK(n && n <= GPR_MAX_PACKET && blocks(b, n, iid, id, off, sz, 8) == 5 && le32(b + off[2] + 12) == 5 && le32(b + off[4]) == 5);
     link_at(b, off[4], 0, AR_IID_MIC_LOG, AR_IID_CAP_LOG);
     link_at(b, off[4], 4, AR_IID_CAP_ENC, AR_IID_CAP_SHMEM);
-    n = ar_config_mic_device(b, sizeof b, AR_PORT_APM, 17, &mic, 0x3);
-    CHECK(n && blocks(b, n, iid, id, off, sz, 8) == 4 && id[2] == 0x08001063 && le32(b + off[2]) == 3 && le32(b + off[2] + 4) == 1 &&
+    n = ar_config_mic_device(b, sizeof b, AR_PORT_APM, 17, &mic, 0x3);   /* the RX/TX macro's codec DMA TX3 */
+    CHECK(n && blocks(b, n, iid, id, off, sz, 8) == 4 && id[2] == 0x08001063 && le32(b + off[2]) == 1 && le32(b + off[2] + 4) == 4 &&
           le32(b + off[2] + 8) == 3 && id[3] == 0x08001176);
     CHECK(ar_config_mic_device(b, sizeof b, AR_PORT_APM, 17, &mic, 0) == 0);
     n = ar_config_capture_stream(b, sizeof b, AR_PORT_APM, 18, &mic);
@@ -154,15 +158,15 @@ int main(void)
     n = ar_graph_command(b, sizeof b, AR_PORT_APM, 7, AR_OP_GRAPH_START, AR_SG_SPEAKER);
     const uint8_t start[64] = {0x60, 0x40, 0, 0, 2, 3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0x02, 0x10, 0x00, 0x01,
                                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0,
-                               1, 0, 0, 0, 0x05, 0x10, 0x00, 0x08, 8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0x05, 0x40, 0, 0};
+                               1, 0, 0, 0, 0x05, 0x10, 0x00, 0x08, 8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0x10, 0x40, 0, 0};
     CHECK(n == 64 && !memcmp(b, start, 64));
 
-    /* ---- the PRM: the secondary TDM's bit clock at 6.144 MHz, couple-no, default root; its release; byte for byte. */
+    /* ---- the PRM: the secondary TDM's bit clock at 12.288 MHz, couple-no, default root; its release; byte for byte. */
     n = ar_prm_clock(b, sizeof b, AR_PORT_PRM, 0x21, AR_CLK_SEC_TDM_IBIT, AR_TDM_BIT_CLOCK);
     const uint8_t clk[76] = {0x60, 0x4c, 0, 0, 2, 3, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0x21, 0, 0, 0, 0x0f, 0x10, 0x00, 0x01,
                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 0, 0, 0,
                              2, 0, 0, 0, 0x2c, 0x10, 0x00, 0x08, 20, 0, 0, 0, 0, 0, 0, 0,
-                             1, 0, 0, 0, 0x02, 0x02, 0, 0, 0x00, 0xc0, 0x5d, 0x00, 1, 0, 0, 0, 0, 0, 0, 0};
+                             1, 0, 0, 0, 0x02, 0x02, 0, 0, 0x00, 0x80, 0xbb, 0x00, 1, 0, 0, 0, 0, 0, 0, 0};
     CHECK(n == 76 && !memcmp(b, clk, 76));
     n = ar_prm_clock(b, sizeof b, AR_PORT_PRM, 0x22, AR_CLK_SEC_TDM_IBIT, 0);
     CHECK(n == 24 + 16 + 16 + 8 && gpr_decode(b, n, &p) == GprOk && p.opcode == AR_OP_PRM_RELEASE && le32(b + 60) == 0x202);
@@ -207,8 +211,9 @@ int main(void)
     /* ---- every builder refuses a buffer that is too small, and stays within one intent. */
     CHECK(ar_open_playback_stream(b, 100, 1, 1) == 0 && ar_open_capture_stream(b, 400, 1, 1) == 0 && ar_config_speaker_tdm(b, 60, 1, 1, &t, &slots) == 0);
     CHECK(ar_open_capture_stream(b, sizeof b, 1, 1) <= GPR_MAX_PACKET && ar_open_playback_stream(b, sizeof b, 1, 1) <= GPR_MAX_PACKET);
-    uint8_t m4[4];
-    CHECK(ar_channel_map(1, m4) == 1 && m4[0] == 1 && ar_channel_map(2, m4) == 2 && m4[1] == 2 && ar_channel_map(3, m4) == 0);
+    uint8_t map[8];
+    CHECK(ar_channel_map(1, map) == 1 && map[0] == 1 && ar_channel_map(2, map) == 2 && map[1] == 2 && ar_channel_map(3, map) == 0);
+    CHECK(ar_channel_map(8, map) == 8 && map[2] == 6 && map[7] == 9);
 
     /* ---- answers. */
     GprPacket r = {.dst_domain = GPR_DOMAIN_APPS, .src_domain = GPR_DOMAIN_ADSP, .src_port = 1, .dst_port = 1, .token = 5, .opcode = GPR_OP_BASIC_RESULT};
