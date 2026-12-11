@@ -72,7 +72,6 @@ inline const char *muxName(uint8_t m)
     default: return "unknown";
   }
 }
-inline const char *svidName(uint16_t s) { return s == kSvidDp ? "DisplayPort" : s == kSvidTbt ? "Thunderbolt" : s == 0 ? "none" : "other"; }
 
 // ------------------------------------------------------------------------------------------------- the pin assignments
 // Lanes and USB per pin (VESA DP Alt Mode; what msm and fsa4480 do with each): C and E carry DP on all four lanes (no USB 3: USB 2

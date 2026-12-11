@@ -88,7 +88,7 @@ constexpr unsigned kIntfDp = 0, kIntfDpMst = 3;
 // else the pin assignment (mode = pin - 1, at most F) to the mux and the HPD state to the DRM bridge; other SVIDs by mux: tunnelling
 // TBT/USB4, USB3 only, none = safe; then the acknowledgement (PianoPower sends it).
 constexpr uint32_t kPanOwner = 0x800c, kPanNotify = 0x16, kNotifyBytes = 32, kPorts = 3;
-constexpr uint16_t kSvidDp = 0xff01, kSvidTbt = 0x8087;
+constexpr uint16_t kSvidDp = 0xff01;
 enum Mux : uint8_t { kMuxNone = 0, kMuxUsb3 = 1, kMuxDp4 = 2, kMuxUsb3Dp = 3, kMuxTunnel = 4 };
 
 // Board DP endpoint permits RBR, HBR, HBR2 and HBR3 (sm8750-erhai.dts).
