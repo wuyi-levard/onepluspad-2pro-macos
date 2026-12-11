@@ -107,16 +107,6 @@ def files(settings, originals):
     disabled = launchd_overrides(settings, previous)
     if disabled != previous:
         yield DISABLED, disabled, 0o644, 0, 0
-    if settings.get('auto_login'):
-        # launchd may register a system job before it reads disabled.plist; this job applies the same policy.
-        script = 'Library/Scripts/erhai-offline-services.sh'
-        label = 'org.erhai.offline-services'
-        yield script, (Path(__file__).parent / 'bringup/offline-services.sh').read_bytes(), 0o755, 0, 0
-        yield updated('Library/LaunchDaemons/' + label + '.plist', {
-            'Label': label, 'RunAtLoad': True,
-            'ProgramArguments': ['/bin/sh', '/' + script, *OFFLINE_SERVICES],
-            'StandardErrorPath': '/dev/console',
-        })
     if skips_setup(settings):
         yield 'private/var/db/.AppleSetupDone', b'', 0o644, 0, 0
         languages, locale, templates = localization(settings)

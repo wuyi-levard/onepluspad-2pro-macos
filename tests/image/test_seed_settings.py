@@ -64,9 +64,9 @@ class NativeDefaults(unittest.TestCase):
         disabled, *_ = entries[seed.DISABLED]
         self.assertNotIn('com.apple.apsd', disabled)
         self.assertTrue(disabled['com.apple.security.cryptexd'])
-        job, *_ = entries['Library/LaunchDaemons/org.erhai.offline-services.plist']
-        self.assertNotIn('com.apple.apsd', job['ProgramArguments'])
-        self.assertIn('com.apple.security.cryptexd', job['ProgramArguments'])
+        # The job that applies the same policy at boot is the project image's.
+        self.assertFalse([p for p in entries if p.startswith('Library/LaunchDaemons/')])
+        self.assertFalse([p for p in entries if p.startswith('Library/Scripts/')])
 
 
 class ScreenLock(unittest.TestCase):

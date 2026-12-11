@@ -984,6 +984,12 @@ class ScopedKeysAndInputVerificationTest(unittest.TestCase):
         with patch.dict(os.environ, {'PROJECT_REVISION': '000000000000'}):
             prof0 = desk_mod['desktop_recipe'](fake_out, None, self.root / 'desk-w0')
         self.assertIn('System/Library/LaunchAgents/org.erhai.boot-healthy.plist', prof0.read_text())
+        staged = {f['path']: f for f in tomllib.loads(prof0.read_text())['file']}
+        job = plistlib.loads(Path(staged['System/Library/LaunchDaemons/org.erhai.offline-services.plist']['source']).read_bytes())
+        self.assertEqual(job['ProgramArguments'][1], '/opt/erhai/libexec/erhai-offline-services')
+        self.assertIn('com.apple.security.cryptexd', job['ProgramArguments'])
+        self.assertNotIn('com.apple.apsd', job['ProgramArguments'])
+        self.assertEqual(staged['opt/erhai/libexec/erhai-offline-services']['volume'], 'Project')
         pk0 = vol_mod['project_cache_key'](desk_mod['_recipe_volume_digests'](prof0)['Project'], tools_lock)
         plist.write_text(orig_plist + '<!-- changed -->\n')
         with patch.dict(os.environ, {'PROJECT_REVISION': '000000000000'}):

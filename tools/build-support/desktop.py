@@ -20,6 +20,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 SUPPORT = PROJECT / 'tools/build-support'
 sys.path.insert(0, str(PROJECT / 'image'))
 import root_inputs
+import seed_settings
 BUNDLE = 'NativeAdrenoMetal.bundle'
 # Directories of the project image shown read-only over the same path at boot (System/... over the system, others over the Data
 # volume); a view makes the whole directory read-only, so only the project's own or the sealed system's are listed.
@@ -197,6 +198,14 @@ def desktop_recipe(output, recipe, work, development=False):
     add(PROJECT / 'image/erhai-persist.sh', 'opt/erhai/libexec/erhai-persist', mode=0o755)
     add(PROJECT / 'image/org.erhai.persist.plist', 'System/Library/LaunchDaemons/org.erhai.persist.plist')
     add(PROJECT / 'image/org.erhai.boot-healthy.plist', 'System/Library/LaunchAgents/org.erhai.boot-healthy.plist')
+    if settings.get('auto_login'):
+        # launchd may load a job before it reads the Data seed's disabled.plist; this one applies the same policy.
+        add(PROJECT / 'image/bringup/offline-services.sh', 'opt/erhai/libexec/erhai-offline-services', mode=0o755)
+        job = work / 'org.erhai.offline-services.plist'
+        job.write_bytes(plistlib.dumps({
+            'Label': 'org.erhai.offline-services', 'RunAtLoad': True, 'StandardErrorPath': '/dev/console',
+            'ProgramArguments': ['/bin/sh', '/opt/erhai/libexec/erhai-offline-services', *seed_settings.OFFLINE_SERVICES]}))
+        add(job, 'System/Library/LaunchDaemons/org.erhai.offline-services.plist')
     # /private/etc is the administrator's: this one line stays in the Data volume and only starts the image's script.
     add(PROJECT / 'image/desktop-rc.sh', 'private/etc/rc.server', 'Data', mode=0o755)
     add(PROJECT / 'image/bringup/erhai-state.sh', 'opt/erhai/libexec/erhai-state.sh', mode=0o755)
