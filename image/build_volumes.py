@@ -242,7 +242,6 @@ def main():
         recipe['base'] = args.recipe.parent
     macos = sys.platform == 'darwin'
     if macos and args.volume == 'Disk':
-        # The macOS host backend (apfs_macos.py) builds the earlier separate volumes; it has no port of the system disk yet.
         raise SystemExit('macOS hosts do not support the single-container system disk yet; build the desktop on Linux')
     tools = None if macos else Tools(work, args.release, args.kernel)
     with tempfile.TemporaryDirectory(dir=work) as tmpdir:

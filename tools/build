@@ -1754,7 +1754,6 @@ def main():
     parser.add_argument('--dry-run', action='store_true', help='bundle: print the steps without running them')
     args = parser.parse_args()
     if sys.platform == 'darwin' and args.target in ('volumes', 'desktop', 'bundle'):
-        # The macOS host backend (image/apfs_macos.py) builds the earlier separate volumes, not the system disk.
         parser.error('macOS hosts do not support the single-container system disk yet; build volumes, desktop and bundle on Linux')
     if args.persistent_data and (args.target not in ('boot', 'desktop', 'collection', 'wifi', 'rotate') or
                                  (args.target == 'boot' and not args.data_seed)):

@@ -191,7 +191,7 @@ class MacOSHostSupportTest(unittest.TestCase):
                 status, report = native.link(ld, output, REPO, cwd, native.expand_responses(args, cwd, roots))
                 self.assertNotEqual(status, 0, report)
 
-    def test_apfs_format_check_and_section_scan(self):
+    def test_apfs_format_check_and_scan(self):
         import apfs_macos
         import trust_gate
         target_uuid = '8846FE78-2910-4297-AF97-D59BB6F8FC16'
@@ -202,19 +202,11 @@ class MacOSHostSupportTest(unittest.TestCase):
                 f.truncate(64 << 20)
             apfs_macos.format_volume(vol, 'Project', target_uuid)
             apfs_macos.check_volume(vol)
-            # Embed raw APFS container at 1 MiB offset (SHNGROOT window layout) and scan unprivileged.
-            root = tmp / 'root.img'
-            raw = vol.read_bytes()
-            with root.open('wb') as f:
-                f.truncate((1 << 20) + len(raw))
-                f.seek(1 << 20)
-                f.write(raw)
             # Exercise the same fixed scanner and mount path under the test user's privileges.
             with mock.patch.object(apfs_macos, '_helper_command', side_effect=lambda cmd, *args:
                                    [sys.executable, '-I', apfs_macos.__file__, cmd, *map(str, args)]):
                 inv_out = tmp / 'Project.inventory'
-                apfs_macos.scan_images([(root, (1 << 20, len(raw)), 'Project')],
-                                       [inv_out], tmp / 'scan.log')
+                apfs_macos.scan_images([(vol, 'Project')], [inv_out], tmp / 'scan.log')
             records = trust_gate.inventory_records(inv_out)
             self.assertEqual(records, [])
 
@@ -415,7 +407,7 @@ class BuildBoundariesTest(unittest.TestCase):
         from contextlib import nullcontext
         with mock.patch.object(apfs_macos, '_run') as run, \
              mock.patch.object(apfs_macos, 'mount_apfs_image', return_value=nullcontext()):
-            apfs_macos._scan_volume(Path('root.img'), None, 'Project')
+            apfs_macos._scan_volume(Path('root.img'), 'Project')
         compiler, scan = run.call_args_list
         self.assertEqual(compiler.args[0][0:3], ['/usr/bin/cc', '-O2', REPO / 'image/macho_inventory.c'])
         self.assertEqual(scan.args[0][0], compiler.args[0][-1])

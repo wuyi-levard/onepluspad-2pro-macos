@@ -112,17 +112,12 @@ def _mount_workspace(prefix):
 
 
 @contextmanager
-def attach_raw(image, *, readonly=True, section=None):
-    """Attach a raw APFS image (or byte window) without auto-mounting; yield (raw_dev, container_dev, vol_dev)."""
+def attach_raw(image, *, readonly=True):
+    """Attach a raw APFS image without auto-mounting; yield (raw_dev, container_dev, vol_dev)."""
     cmd = ['hdiutil', 'attach', '-plist', '-imagekey', 'diskimage-class=CRawDiskImage',
            '-nomount', '-noverify']
     if readonly:
         cmd.append('-readonly')
-    if section is not None:
-        offset, size = section
-        if offset % 512 or size % 512:
-            raise ValueError(f'Section must be 512-byte aligned: offset={offset}, size={size}')
-        cmd += ['-section', f'{offset // 512},{size // 512}']
     cmd.append(str(image))
     info = plistlib.loads(subprocess.check_output(cmd))
     entities = info.get('system-entities', [])
@@ -138,7 +133,7 @@ def attach_raw(image, *, readonly=True, section=None):
 
 
 @contextmanager
-def mount_apfs_image(image, mountpoint, *, readonly=True, section=None):
+def mount_apfs_image(image, mountpoint, *, readonly=True):
     """Attach and mount a raw APFS image at mountpoint, detaching cleanly on exit."""
     mountpoint = Path(mountpoint)
     mountpoint.mkdir()
@@ -148,7 +143,7 @@ def mount_apfs_image(image, mountpoint, *, readonly=True, section=None):
             raise RuntimeError(f'{mountpoint}: volume is still mounted')
         mountpoint.rmdir()
 
-    with _cleanup(remove_mountpoint), attach_raw(image, readonly=readonly, section=section) as (_, _, vol_dev):
+    with _cleanup(remove_mountpoint), attach_raw(image, readonly=readonly) as (_, _, vol_dev):
         if not vol_dev:
             raise RuntimeError(f'{image}: no APFS volume synthesized by hdiutil')
         opts = APFS['read_mount'] if readonly else APFS['write_mount']
@@ -289,7 +284,7 @@ def _rewrite_inventory_prefix(raw_path, dest_path, strip_prefix):
             dst.write(blob)
 
 
-def _scan_volume(image, section, label):
+def _scan_volume(image, label):
     # Only the repository scanner runs here. Its executable stays in the helper's
     # private directory; stdout and stderr were opened by the invoking user.
     with _mount_workspace(prefix='erhai-scan-') as work:
@@ -299,15 +294,15 @@ def _scan_volume(image, section, label):
                  cwd=work, env={'PATH': '/usr/bin:/bin', 'TMPDIR': str(work)})
             parent = work / 'image'
             parent.mkdir()
-            with _cleanup(parent.rmdir), mount_apfs_image(image, parent / label, section=section):
+            with _cleanup(parent.rmdir), mount_apfs_image(image, parent / label):
                 _run([scanner, './image/' + label], cwd=work, stdout=sys.stdout)
 
 
 def scan_images(targets, outputs, log_path):
     with Path(log_path).open('wb') as log, tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / 'inventory'
-        for (image, section, label), destination in zip(targets, outputs, strict=True):
-            command = _helper_command('scan', image, label, *(section or ()))
+        for (image, label), destination in zip(targets, outputs, strict=True):
+            command = _helper_command('scan', image, label)
             with raw.open('wb') as out:
                 _run(command, stdout=out, stderr=log)
             _rewrite_inventory_prefix(raw, destination, '.')
@@ -331,7 +326,6 @@ def main():
     p_scan = sub.add_parser('scan')
     p_scan.add_argument('image', type=Path)
     p_scan.add_argument('label', choices=('Project',))
-    p_scan.add_argument('section', type=int, nargs='*')
 
     args = parser.parse_args()
     if args.cmd == 'project':
@@ -339,7 +333,7 @@ def main():
     elif args.cmd == 'verify-project':
         _verify_project_root(args.disk, args.overlay_tar, args.mounts_file)
     elif args.cmd == 'scan':
-        _scan_volume(args.image, args.section or None, args.label)
+        _scan_volume(args.image, args.label)
 
 
 if __name__ == '__main__':

@@ -165,7 +165,6 @@ def _scan(root_image, data_seed, work, scanner, root_inventory, project_image, s
     root = None
     if sys.platform == 'darwin':
         if not root_inventory:
-            # The macOS host backend (apfs_macos.py) reads the earlier separate volumes; the system disk's are scanned on Linux.
             raise ValueError('macOS hosts do not support the single-container system disk yet; scan it on Linux')
         root_stamp, root_hash = stable_digest(root_image)
         binding = dict(root_stat=list(root_stamp[:4]), root_platform='darwin', root_sha256=root_hash)
@@ -195,7 +194,7 @@ def _scan(root_image, data_seed, work, scanner, root_inventory, project_image, s
     if sys.platform == 'darwin':
         import apfs_macos
         try:
-            apfs_macos.scan_images([(p, None, name) for p, (name, _) in zip(unpacked, packed)], outputs, work / 'inventory.log')
+            apfs_macos.scan_images([(p, name) for p, (name, _) in zip(unpacked, packed)], outputs, work / 'inventory.log')
         finally:
             for target in unpacked:
                 target.unlink(missing_ok=True)
