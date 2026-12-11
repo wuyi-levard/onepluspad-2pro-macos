@@ -1,8 +1,8 @@
 # PianoUsbHost
 
 USB host mode and the Type-C port of piano for native macOS 27: the DWC3 at `usb@a600000` as an xHCI (its first 32 KiB), the
-QMP USB3/DP combo PHY's Type-C mux, the DIO4485 SBU switch, the PMIH010x Type-C block, and the DSP's UCSI client and port
-notifications (levels 3 and 4, over PianoPower's USB-C relay). Separate from PianoDwc3 (the device-mode debug console keeps the
+QMP USB3/DP combo PHY's Type-C mux, the DIO4485 SBU switch, the PMIH010x Type-C block, and the DSP's port notifications and UCSI
+connector status (levels 3 and 4, from ErhaiPower). Separate from PianoDwc3 (the device-mode debug console keeps the
 controller unless a host level is asked for, or both sides' hand-off switches are on).
 
 - `piano-usbhost=1`: the Type-C state (PMIC Type-C block and the eUSB2 repeater, over the SPMI observer channel), the orientation
@@ -12,8 +12,8 @@ controller unless a host level is asked for, or both sides' hand-off switches ar
   role the policy would choose. Every MMIO access is a load; the only store is the SPMI observer's read command.
 - `piano-usbhost=2`: the same, then a watch of the port (a line for each plug, unplug or orientation change).
 - `piano-usbhost=3` / `=4` (H3/H4; needs `piano-power=2`): the survey, then the port manager: the DSP's port notifications through
-  PianoPower's port events (3), and our UCSI client too on PianoPower's USB-C relay (4, `package/include/PianoUsbcContract.h`: PPM_RESET, the notification
-  enable, GET_CAPABILITY, GET_CONNECTOR_CAPABILITY, GET_CONNECTOR_STATUS at every change). The role (device with nothing attached,
+  the port events (3), and the UCSI connector status ErhaiPower reads at every change (4, the snapshot of
+  `PianoUsbcContract.h`). The role (device with nothing attached,
   host for a UFP), whether we source VBUS, and the orientation with its witnesses (UCSI 2.x, the port notification, gpio61) are
   published as `piano-usbhost-*` properties; event-driven (no timer while nothing is in flight). `piano-usbhost-handoff=5|6`
   (default 0) switches the controller with the decision: PianoDwc3 released and reclaimed (`piano-usb-handoff=1` on its side), host
@@ -31,7 +31,7 @@ Design, hardware facts, the macOS-side verdict, the bring-up ladder, the test im
 
 | File | What |
 |---|---|
-| `PianoUsbHost.cpp` | the IOService on IOPlatformExpertDevice; the survey thread, its log lines, the watch, the `piano-usbhost-survey` property; levels 3 and 4 (the relay client, the port manager's loop, the properties, the live host session and PianoDwc3's hand-off); levels 5 and 6 (KernelHal, DMA region, SMMU route, `PianoUsbHostNub` and its interrupt, the Apple-stack watch, `piano-usbhost-host`) |
+| `PianoUsbHost.cpp` | the IOService on IOPlatformExpertDevice; the survey thread, its log lines, the watch, the `piano-usbhost-survey` property; levels 3 and 4 (the port events' and snapshot's client, the port manager's loop, the properties, the live host session and PianoDwc3's hand-off); levels 5 and 6 (KernelHal, DMA region, SMMU route, `PianoUsbHostNub` and its interrupt, the Apple-stack watch, `piano-usbhost-host`) |
 | `Ucsi.h` | portable: UCSI's framing on GLINK, the mailbox, CCI, the commands, GET_CAPABILITY / CONNECTOR_CAPABILITY / CONNECTOR_STATUS / ERROR_STATUS, the supported-notifications rule, the port notification |
 | `UcsiClient.h` | portable: the UCSI client (init, commands with their acknowledgements, connector changes, the poll fallback, failures and retries, SET_UOR as a test switch) |
 | `PortRole.h` | portable: the port's witnesses together (role, power direction, orientation), the session's view of the port (the committed status, ErhaiPower's detach count) and the role switch (debounce, device at once, no retry after a failure) |
@@ -45,7 +45,7 @@ Design, hardware facts, the macOS-side verdict, the bring-up ladder, the test im
 | `tests/ucsi_host.cpp` | host tests of the UCSI client, the witnesses and the switch against a simulated PPM (1.10 and 2.0; plugs, the Mac, a dock's swap, unplugs, no notifications, BUSY, stuck and refused writes, a generation's end, SET_UOR accepted/unsupported/rejected, a change storm, a bogus connector) |
 
 Build: `tooling/k27/build-native-piano-usbhost.sh` (the four host tests, a store check of the survey headers, the objects, the import
-check). PianoUsbHost is in `configs/k27-native-kexts.txt` after PianoPower (it links the relay's `piano_usbc_*` and the port events'
+check). PianoUsbHost is in `configs/k27-native-kexts.txt` after PianoPower (it links ErhaiPower's `piano_usbc_*` and the port events'
 `piano_port_*` functions by name;
 its descriptor names `com.unixnu.driver.PianoPower`) and inert without `piano-usbhost`. It includes
 `package/PianoDwc3/{PianoUsbHw.h,SmmuStream.h,UsbHandoff.h}`, `package/PianoPower/{SpmiObserver.h,ChargerPmic.h}`,
@@ -88,9 +88,9 @@ SPI 133, taken at Apple's first registration unless the gadget holds it
 millisecond while the source is enabled. Tests: `tests/smmu_identity_host.cpp` covers hardware-shaped
 readback, ownership changes, rollback and bounded loan decisions.
 
-With `piano-power-policy=1`, PianoPower alone drives the UCSI mailbox.
-PianoUsbHost reads its locked connector snapshot through the USB-C relay;
-it never attaches a command client or sends reset/ACK/SET_UOR in this profile.
+ErhaiPower alone drives the UCSI mailbox. PianoUsbHost reads its locked
+connector snapshot (`piano_usbc_observation`); it never sends
+reset/ACK/SET_UOR.
 The snapshot preserves the accepted status layout (including UCSI 2.x
 orientation) and expires independently of publisher progress. Host mode is
 entered on a fresh snapshot only. The session then follows the last committed
