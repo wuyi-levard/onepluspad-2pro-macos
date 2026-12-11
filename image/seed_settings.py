@@ -91,8 +91,6 @@ def launchd_overrides(settings, previous):
     disabled = original.copy()
     if settings.get('auto_login'):
         disabled.update(dict.fromkeys(DESKTOP_DISABLED, True))
-    if settings.get('disable_fskitd', False):
-        disabled['com.apple.filesystems.fskitd'] = True
     if disabled == original:
         return previous
     return plistlib.dumps(disabled, fmt=plistlib.FMT_BINARY)

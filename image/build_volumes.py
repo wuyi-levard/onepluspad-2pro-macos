@@ -9,10 +9,9 @@ Preboot's Cryptexes/OS a link to it, as macOS-DroidVM does; it changes Apple's S
 
 Use a separate work directory for each concurrent invocation. An optional TOML recipe
 has a [settings] table (user, password, auto_login, accessibility_keyboard,
-disable_fskitd, skip_setup, language, locale), plus [[file]] entries with volume ("Data"
+skip_setup, language, locale), plus [[file]] entries with volume ("Data"
 or "Project"), source (regular file, relative to the recipe), path (volume-relative), optional uid,
-gid and mode (integer). FSKit uses the system default unless disable_fskitd is
-explicitly true. With Setup Assistant skipped, language (default "zh-Hans") and locale
+gid and mode (integer). With Setup Assistant skipped, language (default "zh-Hans") and locale
 (default "zh_CN" for it, "en_US" for "en"; required for other languages) set the system's and the
 account's language and region. Keep recipes containing credentials private.
 
