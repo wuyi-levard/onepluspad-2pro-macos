@@ -7,7 +7,6 @@ license = "BSD-2-Clause-Patent AND MIT"
 paths = [
     "package/PianoUsbHost",
     "package/PianoXhciHost",
-    "package/PianoDwc3",
     "package/common",
     "data/usb-xhci",
     "tooling/k27/xhci-abi.py",

@@ -710,18 +710,18 @@ paths = ["drivers/soc/usb/", "drivers/soc/power/UsbcWake.h", "drivers/soc/power/
 run = '''
 python3 drivers/soc/usb/host/board-header.py boards/erhai/board.toml "$OUT/ErhaiUsbHostBoard.h"
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$OUT" -Idrivers/soc/power/include \
-  -Idrivers/soc/usb/host/PianoUsbHost -Idrivers/soc/usb/host/PianoDwc3 -Idrivers/soc/power/PianoPower -Idrivers/common/smmu \
+  -Idrivers/soc/usb/host/PianoUsbHost -Idrivers/soc/usb/PianoDwc3 -Idrivers/soc/power/PianoPower -Idrivers/common/smmu \
   drivers/soc/usb/host/tests/dock_power.cpp -o "$OUT/t"
 "$OUT/t"
 '''
 
 [[test]]
 name = "usb-host-session"
-paths = ["drivers/soc/usb/host/", "drivers/soc/power/UsbcWake.h", "drivers/soc/power/PianoPower/", "drivers/soc/power/include/", "drivers/common/smmu/", "boards/erhai/board.toml"]
+paths = ["drivers/soc/usb/host/", "drivers/soc/usb/PianoDwc3/", "drivers/soc/power/UsbcWake.h", "drivers/soc/power/PianoPower/", "drivers/soc/power/include/", "drivers/common/smmu/", "boards/erhai/board.toml"]
 run = '''
 python3 drivers/soc/usb/host/board-header.py boards/erhai/board.toml "$OUT/ErhaiUsbHostBoard.h"
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$OUT" -Idrivers/soc/power/include \
-  -Idrivers/soc/usb/host/PianoUsbHost -Idrivers/soc/usb/host/PianoDwc3 -Idrivers/soc/power/PianoPower -Idrivers/common/smmu \
+  -Idrivers/soc/usb/host/PianoUsbHost -Idrivers/soc/usb/PianoDwc3 -Idrivers/soc/power/PianoPower -Idrivers/common/smmu \
   drivers/soc/usb/host/tests/host_session.cpp -o "$OUT/t"
 "$OUT/t"
 '''

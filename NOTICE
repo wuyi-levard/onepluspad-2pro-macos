@@ -629,11 +629,12 @@ USB host controller and Type-C observations
   at 3365412ecd7bfe63fd7a7c83e309a25c8bec6119.
   drivers/soc/usb/host holds the files the build takes at this revision,
   imported unchanged without the package/ prefix: PianoUsbHost, PianoXhciHost,
-  PianoDwc3, common, data/usb-xhci and the ABI tooling
-  (drivers/soc/usb/host/ORIGIN.toml); the PianoPower and include headers it
-  uses are those of drivers/soc/power, the same files. Local changes select the
-  SBU switch, serialize SMMU setup, borrow the gadget's domain and keep the
-  nub's interrupt deliverable when Apple's driver registers it again;
+  common, data/usb-xhci and the ABI tooling (drivers/soc/usb/host/ORIGIN.toml);
+  the PianoDwc3 headers it uses are those of drivers/soc/usb/PianoDwc3, and the
+  PianoPower and include headers those of drivers/soc/power, the same files.
+  Local changes select the SBU switch, serialize SMMU setup, borrow the
+  gadget's domain and keep the nub's interrupt deliverable when Apple's driver
+  registers it again;
   tooling/k27/kext/PianoUsbHostStackA2.json carries the storage and HID
   matching rules of the later revision
   8fa8179666fd38049727f390d1f693808b3cbe77. See the

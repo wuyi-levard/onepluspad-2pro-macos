@@ -257,7 +257,7 @@ def usb_host():
     power = DRIVERS / 'soc/power'
     run(sys.executable, host / 'board-header.py', board, INCLUDE / 'ErhaiUsbHostBoard.h')
     compile_driver('PianoUsbHost', [host / 'PianoUsbHost/PianoUsbHost.cpp'],
-                   [host / 'PianoUsbHost', host / 'PianoDwc3', power / 'PianoPower', power / 'include', INCLUDE],
+                   [host / 'PianoUsbHost', DRIVERS / 'soc/usb/PianoDwc3', power / 'PianoPower', power / 'include', INCLUDE],
                    descriptor=host / 'PianoUsbHost.json')
     abi = host / 'tooling/k27/xhci-abi.py'
     base = INPUTS / 'desktop_collection.bin'
