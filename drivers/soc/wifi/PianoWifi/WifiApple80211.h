@@ -285,6 +285,27 @@ constexpr int kErrNotAssociated = 2;  // ENOENT (sheng's answer for what needs a
 constexpr int kErrEndOfResults = 5;
 constexpr int kErrUnsupported = 102;  // EOPNOTSUPP on Darwin
 constexpr int kErrInval = 22, kErrFault = 14;
+constexpr int kErrAccess = 13;        // EACCES, IO80211's answer to a caller without the Wi-Fi entitlement
+
+// ---------------------------------------------------------------------------------------------------------- who may ask
+// The Wi-Fi entitlement of IO80211Family 1200.13.1 (the pinned collection): IO80211APIUserClient::initWithTask refuses a task
+// without it (checkEntitlement: copyClientEntitlement is true), and over the ioctls setCountryCode answers EACCES to a caller
+// without it (isCallingProcessEntitled; the kernel's own process counts as entitled). airportd, ControlCenter (the menu
+// bar's Wi-Fi), sharingd, configd, wifip2pd, wifivelocityd and wifianalyticsd of the pinned system hold it; System Settings
+// and networksetup do not and go through airportd. The family's other ioctl sets check nothing; here every set is the
+// entitled callers' and root's (this tablet's own root daemons, which sign without entitlements), so a process that is
+// neither cannot turn the radio off or join, and the regulatory country stays the entitled callers' alone. Gets stay open
+// to every caller, as the family's are.
+constexpr const char *kWlanEntitlement = "com.apple.wlan.authentication";
+struct Caller {
+  bool kernel = false, entitled = false, administrator = false;
+};
+inline bool mayOpenClient(const Caller &c) { return c.entitled; }
+inline int mayRequest(const Caller &c, bool set, int32_t type)
+{
+  if (!set || c.kernel || c.entitled) return 0;
+  return type != kCountryCode && c.administrator ? 0 : kErrAccess;
+}
 
 // ---------------------------------------------------------------------------------------------------------- the layouts
 struct Channel {

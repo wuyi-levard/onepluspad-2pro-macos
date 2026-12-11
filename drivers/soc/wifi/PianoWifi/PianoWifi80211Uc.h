@@ -101,6 +101,8 @@ bool PianoWifi80211Uc::initWithOwner(PianoWifi80211 *owner, task_t task, uint32_
 // the provider chain and share the same request/event implementation.
 bool PianoWifi80211Uc::initWithTask(task_t task, void *security, UInt32 type)
 {
+  // The interface's IOUserClientClass path: the same entitlement as the controller's newUserClient (IO80211APIUserClient).
+  if (!pianowifi::a80211::mayOpenClient(wifiCaller(task, false))) return false;
   if (!IOUserClient::initWithTask(task, security, type)) return false;
   fTask = task;
   fType = type;

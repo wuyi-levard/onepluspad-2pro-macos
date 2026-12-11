@@ -3,7 +3,8 @@
 // a model of user space (a buffer at a fake user address, copyin/copyout by memcpy, a fault for an address outside it) asking
 // what airportd's bind and the menu ask, and the answers read back field by field: the identity, the power off/on and what it
 // stops, the channel list, a scan and its results until the end, the cache clear, the not-associated answers, the unknown
-// request, the scan list's address parse and the rebuilt elements, and the log's one-line-per-kind table.
+// request, the scan list's address parse and the rebuilt elements, the log's one-line-per-kind table, and which callers may
+// open the client and set.
 //   c++ -std=c++20 -Wall -Wextra -Werror -I.. apple80211_host.cpp -o /tmp/apple80211_host && /tmp/apple80211_host
 #include "WifiApple80211.h"
 #include "WifiHtVht.h"
@@ -185,8 +186,22 @@ static Bss network(uint8_t last, const char *name, uint32_t freq, int32_t rssi, 
   return b;
 }
 
+// Who may open the client and who may set (mayOpenClient, mayRequest): the entitled processes and the kernel set anything,
+// root anything but the country, everyone else nothing; every caller gets; only the entitled open the client.
+static void testCallers()
+{
+  const Caller other, root{false, false, true}, entitled{false, true, false}, kernel{true, false, false};
+  for (int32_t type : {kPower, kAssociate, kDisassociate, kScanReq, kCountryCode}) {
+    CHECK(mayRequest(other, false, type) == 0 && mayRequest(other, true, type) == kErrAccess);
+    CHECK(mayRequest(entitled, true, type) == 0 && mayRequest(kernel, true, type) == 0);
+    CHECK(mayRequest(root, true, type) == (type == kCountryCode ? kErrAccess : 0));
+  }
+  CHECK(mayOpenClient(entitled) && !mayOpenClient(root) && !mayOpenClient(other) && !mayOpenClient(kernel));
+}
+
 int main()
 {
+  testCallers();
   // Replay validated SET19 -> production boot guard -> owner -> coherent GET
   // and accepted-SET event. Early OFF must not create even a pending cycle.
   for (bool explicitArm : {false, true}) {

@@ -204,6 +204,19 @@ class PianoWifi80211 : public IO80211Controller {
 // IONetworkingFamily does not export IONetworkInterface's reserved slot 10, so such a subclass's vtable does not link. The
 // interface's identity is given by properties instead — IOClassNameOverride below, which is what 27.3's CoreWiFi reads anyway.)
 
+// The caller of an open or of a request (WifiApple80211.h mayOpenClient, mayRequest): TASK's Wi-Fi entitlement and whether it
+// is root; the kernel's own process for an ioctl, as IO80211's isCallingProcessEntitled counts it.
+static pianowifi::a80211::Caller wifiCaller(task_t task, bool ioctl)
+{
+  pianowifi::a80211::Caller c;
+  c.kernel = ioctl && proc_selfpid() == 0;
+  OSObject *entitlement = IOUserClient::copyClientEntitlement(task, pianowifi::a80211::kWlanEntitlement);
+  c.entitled = entitlement == kOSBooleanTrue;
+  OSSafeReleaseNULL(entitlement);
+  c.administrator = IOUserClient::clientHasPrivilege(task, kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
+  return c;
+}
+
 #include "PianoWifi80211Uc.h"
 
 OSDefineMetaClassAndStructors(PianoWifi80211, IO80211Controller)
@@ -537,8 +550,20 @@ errno_t PianoWifi80211::filterIoctl(void *cookie, ifnet_t, protocol_family_t, un
 {
   auto *self = static_cast<PianoWifi80211 *>(cookie);
   if (!self || !arg) return EOPNOTSUPP;
-  if (cmd == pianowifi::a80211::kSiocSA80211 || cmd == pianowifi::a80211::kSiocGA80211)
-    return self->apple80211(cmd == pianowifi::a80211::kSiocSA80211, *static_cast<pianowifi::a80211::Req *>(arg));
+  if (cmd == pianowifi::a80211::kSiocSA80211 || cmd == pianowifi::a80211::kSiocGA80211) {
+    const bool set = cmd == pianowifi::a80211::kSiocSA80211;
+    auto &rq = *static_cast<pianowifi::a80211::Req *>(arg);
+    // Gets are every caller's; a set is read against the caller's entitlement and privilege.
+    if (const int refused = set ? pianowifi::a80211::mayRequest(wifiCaller(current_task(), true), set, rq.type) : 0) {
+      static unsigned said;
+      if (said++ < 16)
+        note80211("%s: set %d refused (%d): pid %d does not hold %s%s", self->fIfName, int(rq.type), refused, proc_selfpid(),
+                  pianowifi::a80211::kWlanEntitlement,
+                  rq.type == pianowifi::a80211::kCountryCode ? " (the country is the entitled callers')" : " and is not root");
+      return refused;
+    }
+    return self->apple80211(set, rq);
+  }
   // sheng bit 0x20: SIOCGIFMEDIA answered in the filter outright, their if_ioctl form (WifiNet.cpp:712-719), for the case the
   // family's own answer (bit 0x1's selected medium) lags or never carries the 802.11 type.
   if (cmd == SIOCGIFMEDIA && (self->shengMode() & pianowifi::a80211::kShengMediaFilter)) {
@@ -1368,6 +1393,13 @@ IOReturn PianoWifi80211::newUserClient(task_t owningTask, void *security, UInt32
     noteUserClient("refused (no client offered: mode 0x1 is off)", owningTask, uint32_t(type), 0);
     noteUcFailure("newUserClient offer is disabled", nullptr, ~0u, 0, 0, ~0u, 0, nullptr, 0, kIOReturnUnsupported);
     return IO80211Controller::newUserClient(owningTask, security, type, properties, handler);
+  }
+  if (!pianowifi::a80211::mayOpenClient(wifiCaller(owningTask, false))) {
+    IOLockLock(fLock);
+    ++fUcRefused;
+    IOLockUnlock(fLock);
+    noteUserClient("refused (the task does not hold com.apple.wlan.authentication)", owningTask, uint32_t(type), 0);
+    return kIOReturnNotPermitted;
   }
   if (type != 0) {
     IOLockLock(fLock);
