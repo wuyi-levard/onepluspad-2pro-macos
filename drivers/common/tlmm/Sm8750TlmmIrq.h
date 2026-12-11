@@ -52,11 +52,6 @@ struct ReservedRanges {
         return {{{36, 4}, {74, 1}, {}, {}, {}, {}, {}, {}}, 2};
     }
 
-    static constexpr ReservedRanges pianoDefault()
-    {
-        return {{{36, 4}, {48, 4}, {74, 1}, {}, {}, {}, {}, {}}, 3};
-    }
-
     static uint32_t readBe32(const uint8_t *p)
     {
         return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | uint32_t(p[3]);
@@ -89,30 +84,6 @@ struct ReservedRanges {
     {
         return decodeCells(bytes, len, true, out) || decodeCells(bytes, len, false, out);
     }
-
-    static bool compatibleHas(const char *compat, size_t len, const char *needle)
-    {
-        if (!compat || !len || !needle || !needle[0]) return false;
-        const size_t nlen = strlen(needle);
-        size_t pos = 0;
-        while (pos < len) {
-            size_t end = pos;
-            while (end < len && compat[end] != '\0') ++end;
-            if (end - pos == nlen && memcmp(compat + pos, needle, nlen) == 0) return true;
-            pos = end + 1;
-        }
-        return false;
-    }
-
-    static ReservedRanges resolve(const uint8_t *dtRanges, size_t dtRangesLen,
-                                  const char *compat = nullptr, size_t compatLen = 0)
-    {
-        ReservedRanges parsed = {{}, 0};
-        if (parseDtProperty(dtRanges, dtRangesLen, parsed)) return parsed;
-        if (compatibleHas(compat, compatLen, "oneplus,erhai")) return erhaiDefault();
-        if (compatibleHas(compat, compatLen, "xiaomi,piano")) return pianoDefault();
-        return erhaiDefault();
-    }
 };
 
 #ifdef KERNEL
@@ -130,14 +101,7 @@ inline ReservedRanges loadDtReservedRanges()
         entry->release();
         if (ok) return parsed;
     }
-    ReservedRanges fallback = ReservedRanges::erhaiDefault();
-    if (IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane)) {
-        if (OSData *c = OSDynamicCast(OSData, root->getProperty("compatible")))
-            fallback = ReservedRanges::resolve(nullptr, 0, static_cast<const char *>(c->getBytesNoCopy()),
-                                               c->getLength());
-        root->release();
-    }
-    return fallback;
+    return ReservedRanges::erhaiDefault();
 }
 
 inline const ReservedRanges &activeReservedRanges()

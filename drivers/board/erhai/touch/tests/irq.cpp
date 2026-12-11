@@ -33,7 +33,7 @@ int main() {
     for (unsigned g = erhai::miso; g <= erhai::cs; ++g) assert(!sm8750tlmm::isReservedGpio(g));
     assert(!sm8750tlmm::isReservedGpio(erhai::irq));
 
-    // FDT big-endian and ADT little-endian gpio-reserved-ranges parsing + board compatible fallback.
+    // FDT big-endian and ADT little-endian gpio-reserved-ranges parsing.
     const uint8_t fdtBe[] = {
         0, 0, 0, 36, 0, 0, 0, 4,
         0, 0, 0, 74, 0, 0, 0, 1,
@@ -55,13 +55,9 @@ int main() {
     assert(!sm8750tlmm::ReservedRanges::parseDtProperty(badZero, sizeof(badZero), parsed));
     assert(!sm8750tlmm::ReservedRanges::parseDtProperty(badOob, sizeof(badOob), parsed));
 
-    const char erhaiCompat[] = "K114cAP\0oneplus,erhai\0qcom,sm8750";
-    const auto resolvedErhai = sm8750tlmm::ReservedRanges::resolve(nullptr, 0, erhaiCompat, sizeof(erhaiCompat));
-    assert(resolvedErhai.contains(36) && resolvedErhai.contains(74) && !resolvedErhai.contains(48));
-
-    const char pianoCompat[] = "xiaomi,piano\0qcom,sm8750";
-    const auto resolvedPiano = sm8750tlmm::ReservedRanges::resolve(nullptr, 0, pianoCompat, sizeof(pianoCompat));
-    assert(resolvedPiano.contains(36) && resolvedPiano.contains(48) && resolvedPiano.contains(74));
+    // Without the device tree's ranges the table is erhai's: the touch SPI pins GPIO48..51 stay the HLOS's.
+    assert(sm8750tlmm::ReservedRanges::erhaiDefault().count == 2);
+    assert(!sm8750tlmm::ReservedRanges::erhaiDefault().contains(48) && !sm8750tlmm::ReservedRanges::erhaiDefault().contains(51));
 
     // GPIO162 wakeupEnable sets INTR_CFG bit 7 (kCfgWakeupEnable -> PDC) only while armed.
     const uint32_t wakeMasked = sm8750tlmm::intrCfg(0xffffffff, Trigger::falling, false, true);
