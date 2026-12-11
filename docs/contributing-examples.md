@@ -183,15 +183,8 @@ if [ ! -f "$dir/apsd-migrated" ]; then
     /usr/bin/awk '... drop <string>com.apple.apsd</string> ...' "$dir/offline.xml" > ...
 ```
 
-```python
-# image/seed_settings.py, launchd_overrides(): the seed wrote the old value,
-# so the seed removes it when an existing Data volume reuses it.
-if disabled.get('com.apple.apsd') is True:
-    del disabled['com.apple.apsd']
-```
-
 - **问题：** 这个工具和 bundle 出自同一个映像，旧路径不可能与新路径并存；启动脚本每次开机都用 `awk` 改写属性列表，只为服务旧安装才有的状态。
-- **参照的做法：** 在生成状态的地方改正，沿用种子里已有的同类先例；已安装用户在发布说明里拿到一条命令。
+- **参照的做法：** 在生成状态的地方（种子）改正；已安装用户按发布说明只重装 macOS。
 
 ### 9. 测试断言的是它自己读到的配置（规则 6）
 

@@ -96,16 +96,8 @@ def launchd_overrides(settings, previous):
     disabled = original.copy()
     if settings.get('auto_login'):
         disabled.update(dict.fromkeys(DESKTOP_DISABLED, True))
-    # Older desktop seeds disabled the service that supplies Safari's default media route,
-    # and disabled apsd before networking and /product/sub-product-type were in place.
-    for job in ('com.apple.audiomxd', 'com.apple.apsd'):
-        if disabled.get(job) is True:
-            del disabled[job]
     if settings.get('disable_fskitd', False):
         disabled['com.apple.filesystems.fskitd'] = True
-    else:
-        # Older Data seeds disabled FSKit even when the kernel provided lifs.
-        disabled.pop('com.apple.filesystems.fskitd', None)
     if disabled == original:
         return previous
     return plistlib.dumps(disabled, fmt=plistlib.FMT_BINARY)

@@ -183,15 +183,8 @@ if [ ! -f "$dir/apsd-migrated" ]; then
     /usr/bin/awk '... drop <string>com.apple.apsd</string> ...' "$dir/offline.xml" > ...
 ```
 
-```python
-# image/seed_settings.py, launchd_overrides(): the seed wrote the old value,
-# so the seed removes it when an existing Data volume reuses it.
-if disabled.get('com.apple.apsd') is True:
-    del disabled['com.apple.apsd']
-```
-
 - **What was wrong:** the tool and the bundle ship in the same image, so the old path cannot coexist with the new one; the boot script rewrites a property list with `awk` on every start, for state that only older installs have.
-- **What the reference does:** state is corrected where it is generated, following the precedent already in the seed for an earlier service; installed users get one command in the release notes.
+- **What the reference does:** state is corrected where it is generated, in the seed; installed users reinstall macOS as the release notes say.
 
 ### 9. A test that asserts the configuration it reads (rule 6)
 
