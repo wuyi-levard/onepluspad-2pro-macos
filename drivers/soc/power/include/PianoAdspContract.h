@@ -13,8 +13,7 @@
  *      The data pointers are valid during the callback only.
  *   3. Sends are queued and go out from the DSP thread; a caller never waits. A full queue is refused (-1), never waited out. Each
  *      channel has its own buffers; the QRTR ports share the router's channel, of which PianoPower keeps a share for its own traffic.
- *   4. Hold traffic while piano_adsp_quiet() is nonzero (PianoPower configures the charger), except answers the DSP is waiting for.
- *      Stop for the rest of the boot on any sign of trouble in piano_adsp_health() (a fatal report, a crash reason, a new link or
+ *   4. Stop for the rest of the boot on any sign of trouble in piano_adsp_health() (a fatal report, a crash reason, a new link or
  *      charger generation): docs/drivers/sensors.md §7 is the model (SensorsGuard.c).
  * Thread context only (not from an interrupt or with a spinlock held); every function returns at once. */
 #ifndef PIANO_ADSP_CONTRACT_H
@@ -76,7 +75,7 @@ int piano_qrtr_send(int port, uint32_t node, uint32_t to_port, const void *data,
  * callback in progress is the last). */
 void piano_qrtr_close(int port);
 
-/* ---- health and quiet (read only) ---- */
+/* ---- health (read only) ---- */
 #define PIANO_ADSP_HEALTH_VERSION 1u
 typedef struct {
     uint32_t version;                  /* PIANO_ADSP_HEALTH_VERSION */
@@ -87,15 +86,10 @@ typedef struct {
     uint32_t link_generation;          /* moves each time a channel that was up goes down, or the GLINK transport breaks */
     uint32_t charger_pd;               /* msm/adsp/charger_pd's servreg state: 0x1fffffff up, 0 unknown */
     uint32_t charger_generation;       /* charger_pd's transitions to up */
-    uint32_t quiet;                    /* piano_adsp_quiet() */
+    uint32_t quiet;                    /* 0: no owner asks the clients to hold their traffic */
     char crash[80];                    /* the SMEM crash reason (item 423) read at the last fatal report; empty when none */
 } PianoAdspHealth;
 void piano_adsp_health(PianoAdspHealth *out);
-
-/* Nonzero while PianoPower asks clients to hold their traffic: PIANO_ADSP_QUIET_CHARGER while it configures a charger generation (the
- * board configuration, the port enable and the first policy writes; at most 60 s per generation). */
-#define PIANO_ADSP_QUIET_CHARGER 1u
-uint32_t piano_adsp_quiet(void);
 
 /* The charger domain's state (as in the health): 0 unknown, 0x1fffffff up, ...; *ups (optional) its transitions to up. */
 uint32_t piano_qrtr_charger_pd(uint32_t *ups);

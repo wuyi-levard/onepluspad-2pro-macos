@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
 /* piano's audio DSP (ADSP, LPASS), which runs the charger firmware (PianoAdsp.cpp): PianoPower's own side. What other kexts may use
- * (the GLINK channels, the QRTR client ports, the health and quiet calls) is package/include/PianoAdspContract.h, included here. */
+ * (the GLINK channels, the QRTR client ports, the health call) is package/include/PianoAdspContract.h, included here. */
 #ifndef PIANO_ADSP_H
 #define PIANO_ADSP_H
 #include <stddef.h>
@@ -15,8 +15,6 @@ extern "C" {
 int piano_adsp_send_keep(PianoAdspChannel *channel, const void *data, uint32_t length, uint32_t keep_free);
 /* True on PianoPower's DSP thread (where every callback runs). */
 int piano_adsp_on_thread(void);
-/* PianoPower raises and drops the quiet bits (PIANO_ADSP_QUIET_*) clients read with piano_adsp_quiet(). */
-void piano_adsp_quiet_set(uint32_t bits, int on);
 /* A callback into a client took this long (PianoQrtr.c's dispatch reports its own): counted, the first few logged. */
 void piano_adsp_slow_callback(const char *who, uint32_t ms);
 /* Wakes the DSP thread (a client's open wants its server events). */

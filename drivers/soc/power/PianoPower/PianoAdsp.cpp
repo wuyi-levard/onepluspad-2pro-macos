@@ -196,10 +196,10 @@ namespace {
 PianoAdspChannel gClients[kClients];
 uint32_t gClientCount;
 IOLock *gClientLock;
-// Health (piano_adsp_health): the crash reason of the last fatal report (under gClientLock), the link generation, the quiet bits.
+// Health (piano_adsp_health): the crash reason of the last fatal report (under gClientLock), the link generation.
 char gCrash[80];
 AdspLinkTrack gLinkTrack;
-volatile uint32_t gLinkGeneration, gQuiet, gSlowCallbacks;
+volatile uint32_t gLinkGeneration, gSlowCallbacks;
 thread_t gThread;
 
 // The client lock, made once whoever comes first (a client kext may register before PianoPower starts the DSP).
@@ -1522,13 +1522,6 @@ extern "C" void piano_adsp_slow_callback(const char *who, uint32_t ms) {
         say("%s: a client callback took %u ms on the DSP thread (the charger waited; %u so far)", who, ms, n);
 }
 
-extern "C" void piano_adsp_quiet_set(uint32_t bits, int on) {
-    if (on) __atomic_fetch_or(&gQuiet, bits, __ATOMIC_ACQ_REL);
-    else __atomic_fetch_and(&gQuiet, ~bits, __ATOMIC_ACQ_REL);
-}
-
-extern "C" uint32_t piano_adsp_quiet(void) {return __atomic_load_n(&gQuiet, __ATOMIC_ACQUIRE);}
-
 extern "C" void piano_adsp_health(PianoAdspHealth *out) {
     if (!out) return;
     bzero(out, sizeof *out);
@@ -1540,7 +1533,6 @@ extern "C" void piano_adsp_health(PianoAdspHealth *out) {
     out->link_generation = __atomic_load_n(&gLinkGeneration, __ATOMIC_ACQUIRE);
     out->dsp_up = adsp_health_dsp_up(gStage, slave, gGlinkStarted && gGlink.version_agreed && !gGlink.broken, piano_qrtr_link_up());
     out->charger_pd = piano_qrtr_charger_pd(&out->charger_generation);
-    out->quiet = piano_adsp_quiet();
     if (IOLock *lock = clientLock()) {
         IOLockLock(lock);
         strlcpy(out->crash, gCrash, sizeof out->crash);
