@@ -22,7 +22,7 @@ DRIVER_GROUP_FUNCTIONS = {
     'gpu': ('graphics', 'compile_graphics'),
     'backlight': ('backlight',),
     'usb': ('usb_driver', 'usb_host'),
-    'storage': ('storage_group', 'platform_standin', 'storage_driver', 'null_ethernet', 'software_aes'),
+    'storage': ('storage_group', 'platform_standin', 'storage_driver', 'software_aes'),
     'input': ('input_driver',),
     'policy': ('policy_driver',),
     'bluetooth': ('bluetooth_driver',),

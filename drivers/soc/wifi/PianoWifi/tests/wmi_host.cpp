@@ -18,7 +18,9 @@
 //             form of an address for a log line;
 //   the faults: a firmware that refuses the service, one that asks for memory this level does not hand out, a scan that never
 //             starts (the step times out), a scan that starts and never ends (the results stand and the teardown runs), an
-//             event in the wrong step, and the teardown of a ladder that is given up on.
+//             event in the wrong step, and the teardown of a ladder that is given up on;
+//   the tablet's Wi-Fi address (en0's, the station's): /chosen/mac-address-wifi0 when it is a usable address, else the build's
+//             placeholder, told apart from a tablet that has its own.
 //   c++ -std=c++20 -Wall -Wextra -Werror -I.. wmi_host.cpp -o /tmp/wmi_host && /tmp/wmi_host
 #include "WifiLink.h"
 #include <algorithm>
@@ -1544,6 +1546,21 @@ static void testCountry()
 
 // The list at its size. More networks than places: the strongest stay; the network the station is on gets a place even
 // as the weakest of them all and is never given up or forgotten; two rounds without a network forget it.
+static void testBoardMac()
+{
+  uint8_t mac[6];
+  const uint8_t own[6] = {0x3e, 0x53, 0x40, 0x12, 0x34, 0x26};
+  CHECK(boardMacFrom(own, 6, mac) == BoardMac::own && std::memcmp(mac, own, 6) == 0);
+  CHECK(boardMacFrom(kBoardPlaceholderMac, 6, mac) == BoardMac::placeholder && std::memcmp(mac, kBoardPlaceholderMac, 6) == 0);
+  const uint8_t group[6] = {0x01, 0x00, 0x5e, 0x00, 0x00, 0x01}, zero[6] = {};
+  for (const uint8_t *bad : {group, zero}) {
+    std::memset(mac, 0xaa, sizeof mac);
+    CHECK(boardMacFrom(bad, 6, mac) == BoardMac::unusable && std::memcmp(mac, kBoardPlaceholderMac, 6) == 0);
+  }
+  CHECK(boardMacFrom(own, 5, mac) == BoardMac::unusable && std::memcmp(mac, kBoardPlaceholderMac, 6) == 0);
+  CHECK(boardMacFrom(nullptr, 0, mac) == BoardMac::unusable && std::memcmp(mac, kBoardPlaceholderMac, 6) == 0);
+}
+
 static void testScanCapacity()
 {
   struct Beacon {
@@ -2049,6 +2066,7 @@ int main()
   testOffice();
   testCountry();
   testScanCapacity();
+  testBoardMac();
   std::printf(failures ? "wmi_host: %d check(s) failed\n" : "wmi_host: all passed\n", failures);
   return failures ? 1 : 0;
 }

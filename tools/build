@@ -509,7 +509,7 @@ def driver_versions():
 def _driver_artifacts(output, group, persistent=False):
     objects = output / 'native-kexts'
     if group == 'storage':
-        common = ['ARMPlatformStandIn', 'NativeRamBlock', 'PianoNullEthernet', 'SoftwareAES', 'ErhaiBootMailbox']
+        common = ['ARMPlatformStandIn', 'NativeRamBlock', 'SoftwareAES', 'ErhaiBootMailbox']
         items = [(f'native-kexts/{n}', objects / n) for n in common]
         items += [(f'native-kexts/{n}.json', objects / f'{n}.json') for n in common]
         if persistent:

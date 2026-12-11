@@ -22,7 +22,7 @@ constexpr const char *kStrings[] = {nullptr, "UniXNU", "piano macOS debug", "PIA
                                     "piano input", "piano network", "025049414E03"};
 constexpr unsigned kStringCount = sizeof kStrings / sizeof kStrings[0], kStringCountAcm = 7;
 constexpr uint8_t kStrNet = 7, kStrNetMac = 8;
-// Locally administered, fixed per build, derived from nothing on the tablet ("PIAN" as PianoNullEthernet's en0 02:50:49:41:4e:01):
+// Locally administered, fixed per build, derived from nothing on the tablet ("PIAN" as the Wi-Fi placeholder 02:50:49:41:4e:01):
 // the tablet's interface (PianoUsbNet) and the Mac's end (the NCM function's iMACAddress, also GET_NET_ADDRESS).
 constexpr uint8_t kNetDeviceMac[6] = {0x02, 0x50, 0x49, 0x41, 0x4e, 0x02}, kNetHostMac[6] = {0x02, 0x50, 0x49, 0x41, 0x4e, 0x03};
 

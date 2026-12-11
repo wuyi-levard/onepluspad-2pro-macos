@@ -143,7 +143,7 @@ struct Args {
   bool nativeBoot, currentJoinReceipt;
   uint32_t l8, l8status, l8blocks, l8tracems;
   uint32_t sleepOff, rejoin, dropTest, clientWaitMs;
-  uint32_t restart, restartCap, crashTest, fastRestart, haltWatch, en0, ps, psIdleMs, l8stats, bgScanS, phy, apple80211;
+  uint32_t restart, restartCap, crashTest, fastRestart, haltWatch, ps, psIdleMs, l8stats, bgScanS, phy, apple80211;
   uint32_t rxba, reoPool, kickoutEnds;
   char country[3];   // piano-wifi-country=XX: the radio's country; empty keeps the firmware's own domain
 };
@@ -322,9 +322,6 @@ void readArgs()
   // +8 s and +20 s the services whose shutdown is not acknowledged yet and those with a power change in progress: macOS's own
   // "Halt/Restart Timed Out" (30 s, every reboot of the 27.3 line, with or without this driver) names nothing.
   gArgs.haltWatch = bootArg("piano-wifi-haltwatch", 0);
-  // piano-wifi-en0 (default 1 at level 8 since boot 10o-en0, 0 below): the station takes PianoNullEthernet's address and
-  // PianoWifiEthernet its en0 (the null stands down); 0 keeps Wi-Fi a second interface of its own address (en2).
-  gArgs.en0 = bootArg("piano-wifi-en0", gArgs.level >= 8 ? 1 : 0);
   // For daily use on battery (boot 10q): piano-wifi-ps=1 turns the station's power save on once the port is open (it dozes
   // between beacons after piano-wifi-psidle=MS without traffic, default 200); the root-only sysctl machdep.piano_wifi_ps
   // turns it on (1) or off (0) at run time, each change logged. piano-wifi-l8stats=0: no firmware device counters with the
@@ -3003,20 +3000,16 @@ void publishRegDomain(IOService *owner, unsigned level)
   if ((was & 0xffffu) != chars) __atomic_store_n(&gCountryNow, ((((was >> 16) + 1) & 0xffffu) << 16) | chars, __ATOMIC_RELEASE);
 }
 
-// The station's address in en0 mode: /chosen/mac-address-wifi0, six bytes of a unicast address, which the loader writes
-// per tablet; PianoNullEthernet's built-in address when the property is missing or not one. The build's own placeholder is that
-// same built-in address (boards/erhai/board.toml), told apart so that a log says whether the tablet's own address arrived.
-enum BoardMac { kBoardMacOwn, kBoardMacPlaceholder, kBoardMacBuiltIn };
-constexpr uint8_t kEn0BuiltInMac[6] = {0x02, 0x50, 0x49, 0x41, 0x4e, 0x01};
+// The tablet's Wi-Fi address (WifiWmi.h boardMacFrom over /chosen/mac-address-wifi0): en0's, which PianoWifi::start gives its
+// function as local-mac-address, and the station's, which level 6 gives the virtual device.
 BoardMac boardMac(uint8_t *mac)
 {
   IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
   OSData *d = chosen ? OSDynamicCast(OSData, chosen->getProperty("mac-address-wifi0")) : nullptr;
-  const bool usable = d && d->getLength() == 6 && wmiMacUsable(static_cast<const uint8_t *>(d->getBytesNoCopy()));
-  if (usable) memcpy(mac, d->getBytesNoCopy(), 6);
+  const auto *bytes = d ? static_cast<const uint8_t *>(d->getBytesNoCopy()) : nullptr;
+  const BoardMac board = boardMacFrom(bytes, d ? d->getLength() : 0, mac);
   OSSafeReleaseNULL(chosen);
-  if (!usable) memcpy(mac, kEn0BuiltInMac, 6);
-  return !usable ? kBoardMacBuiltIn : memcmp(mac, kEn0BuiltInMac, 6) ? kBoardMacOwn : kBoardMacPlaceholder;
+  return board;
 }
 
 int level6(IOService *owner, PowerState &power, const Options &opt)
@@ -3068,15 +3061,14 @@ int level6(IOService *owner, PowerState &power, const Options &opt)
   if (options.noScan)
     note("level 6: a fast restart: no scan (the last network is joined directly; piano-wifi-fastrestart=0 scans as the boot)");
   if (gArgs.level >= 7) options.ownMacSet = profileOwnMac(options.ownMac);
-  // piano-wifi-en0=1: the station takes en0's address, as PianoWifiEthernet then takes over en0 from PianoNullEthernet: the
-  // tablet's own /chosen/mac-address-wifi0 (the loader fills it per tablet), PianoNullEthernet's built-in one without it.
-  if (!options.ownMacSet && gArgs.en0) {
+  // Without a profile's own address the station takes en0's (PianoWifiEthernet's), the tablet's Wi-Fi address.
+  if (!options.ownMacSet) {
     const BoardMac board = boardMac(options.ownMac);
     options.ownMacSet = true;
     options.ownMacFrom =
-        board == kBoardMacOwn           ? "/chosen/mac-address-wifi0 (en0's)"
-        : board == kBoardMacPlaceholder ? "/chosen/mac-address-wifi0 (en0's; the build's placeholder, no tablet's own)"
-                                        : "en0's built-in address (no usable /chosen/mac-address-wifi0)";
+        board == BoardMac::own           ? "/chosen/mac-address-wifi0 (en0's)"
+        : board == BoardMac::placeholder ? "/chosen/mac-address-wifi0 (en0's; the build's placeholder, no tablet's own)"
+                                         : "the build's placeholder (en0's; no usable /chosen/mac-address-wifi0)";
   }
   // The radio's country before its channel list (none: the firmware's own domain stays)
   for (unsigned i = 0; i < 3; ++i) options.country[i] = gCountryWanted[i];
@@ -3787,7 +3779,7 @@ bool gStaPlanned;
 uint32_t gRestartRun, gRestartsWake, gRestartsCrash, gRestartsFail;   // gRestartRun: in a row, without a port open
 uint64_t gRestartBegan;
 const char *gRestartWhy = "";
-bool gLinkPublished, gDropDone, gCrashTestDone;
+bool gDropDone, gCrashTestDone;
 
 bool profileOwnMac(uint8_t *mac)
 {
@@ -6665,7 +6657,9 @@ OSDefineMetaClassAndStructors(PianoWifi, IOService)
 IOService *PianoWifi::probe(IOService *provider, SInt32 *score)
 {
   readArgs();
-  if (!gArgs.level || !OSDynamicCast(IOPlatformExpertDevice, provider)) return nullptr;
+  // Every level, 0 too: the Wi-Fi function and its en0 exist whatever the bring-up does (start); the level only says how far
+  // the ladder goes once the firmware arrives.
+  if (!OSDynamicCast(IOPlatformExpertDevice, provider)) return nullptr;
   return IOService::probe(provider, score);
 }
 
@@ -6717,8 +6711,27 @@ bool PianoWifi::start(IOService *provider)
     const IOReturn rc = pianopower::join(this);
     if (rc != kIOReturnSuccess) note("the power tree refused this driver (%#x): a suspend will not stop the radio", rc);
   }
-  // Registered so that a lookup by class finds it: PianoWifiEthernet copies the scan list and the virtual device's address from
-  // this driver's properties (boot 10a: unregistered, it found nothing and kept its own default address).
+  // The Wi-Fi function as a Mac's device tree describes it (its PCIe function node: built-in, network-interface-unit-en = 0,
+  // local-mac-address), on this driver, PianoWifiEthernet's provider: IONetworkInterface takes IOBuiltin from it, and
+  // IOPrimaryInterface at unit 0; configd's InterfaceNamer names the interface with the reserved unit at once (it looks for
+  // the property among the interface's parents); the address is the tablet's (WifiWmi.h boardMacFrom), the station's too.
+  uint8_t mac[6];
+  const BoardMac board = boardMac(mac);
+  const uint32_t unit = 0;
+  OSData *builtIn = OSData::withCapacity(0);
+  OSData *unitEn = OSData::withBytes(&unit, sizeof unit);
+  OSData *address = OSData::withBytes(mac, sizeof mac);
+  if (builtIn) setProperty("built-in", builtIn);
+  if (unitEn) setProperty("network-interface-unit-en", unitEn);
+  if (address) setProperty("local-mac-address", address);
+  OSSafeReleaseNULL(builtIn);
+  OSSafeReleaseNULL(unitEn);
+  OSSafeReleaseNULL(address);
+  const char *from = board == BoardMac::own           ? "the tablet's own (/chosen/mac-address-wifi0)"
+                     : board == BoardMac::placeholder ? "the build's placeholder (no tablet's identity)"
+                                                      : "the build's placeholder (no usable /chosen/mac-address-wifi0)";
+  note("the Wi-Fi function is the built-in en0's provider (unit 0 reserved), its address %s", from);
+  // Registered at once, whatever the level: PianoWifiEthernet matches this driver and publishes en0 before any firmware is here.
   registerService();
   return true;
 }
@@ -6727,6 +6740,7 @@ IOReturn PianoWifi::setProperties(OSObject *properties)
 {
   auto *dict = OSDynamicCast(OSDictionary, properties);
   if (!dict || !dict->getObject("WifiFirmware")) return IOService::setProperties(properties);
+  if (!gArgs.level) return kIOReturnUnsupported;   // piano-wifi=0: the chip is never touched
   if (IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
     return kIOReturnNotPrivileged;
   auto *offset = OSDynamicCast(OSNumber, dict->getObject("WifiFirmwareOffset"));
@@ -7193,15 +7207,6 @@ int PianoWifi::runPass(uint32_t pass, PowerState &power, const Options &opt)
   if (rc) {
     e.failed = true;
     return kPassEnd;
-  }
-  // The gate PianoWifiEthernet waits for: en1 appears (link down, with the scan list and the virtual device's address) only
-  // when level 6 came up — before level 7's join, so that en1 is there when the link comes up. Once: a restart's interface is
-  // the same one.
-  if (!gLinkPublished) {
-    gLinkPublished = true;
-    publishResource("PianoWifiLink");
-    note("level 6: the resource PianoWifiLink is published: PianoWifiEthernet's interface may come up (link down, the scan "
-         "list in the property piano-wifi-scan; tooling/native/piano-wifi prints it)");
   }
   if (gLink.step == kLinkHandOff) {
     // ---- level 7 -------------------------------------------------------------------------------------------------------

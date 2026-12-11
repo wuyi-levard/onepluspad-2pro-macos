@@ -19,15 +19,13 @@
     "PianoWifiEthernet": {
       "CFBundleIdentifier": "com.unixnu.driver.PianoWifiEthernet",
       "IOClass": "PianoWifiEthernet",
-      "IOProviderClass": "IOResources",
-      "IOResourceMatch": "PianoWifiLink",
+      "IOProviderClass": "PianoWifi",
       "IOMatchCategory": "PianoWifiEthernet"
     },
     "PianoWifi80211": {
       "CFBundleIdentifier": "com.unixnu.driver.PianoWifiEthernet",
       "IOClass": "PianoWifi80211",
-      "IOProviderClass": "IOResources",
-      "IOResourceMatch": "PianoWifiLink",
+      "IOProviderClass": "PianoWifi",
       "IOMatchCategory": "PianoWifiEthernet",
       "IOProbeScore": 1000
     }

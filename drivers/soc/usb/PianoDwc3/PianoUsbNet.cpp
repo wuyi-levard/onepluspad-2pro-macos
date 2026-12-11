@@ -3,10 +3,12 @@
 // Ethernet interface whose frames travel in NTB16s over the USB-C cable; the Mac's own NCM driver shows the other end as an
 // Ethernet interface (docs/drivers/usb-device-debug.md section 14).
 //
-// Not built-in, and not the primary interface: PianoNullEthernet stays the built-in en0 whose MAC TimeSync takes at boot (with or
-// without a cable); configd names this one (en1, or the next free unit). MAC 02:50:49:41:4e:02, fixed (UsbDescriptors.h).
+// Not built-in, and not the primary interface: its provider (PianoDwc3) carries no built-in property, so IONetworkInterface
+// marks it neither, and configd gives it the next free unit after the built-in en0, which is Wi-Fi's (PianoWifiEthernet) with
+// or without a cable. MAC 02:50:49:41:4e:02, fixed (UsbDescriptors.h).
 //
-// The controller pattern is PianoNullEthernet's (see UPSTREAM), with an optional family output queue for TX backpressure.
+// The controller pattern is upstream's PianoNullEthernet's (see UPSTREAM), with an optional family output queue for TX
+// backpressure.
 // The data path: outputPacket copies the frame into a queue the USB thread empties into the NTB IN buffer; the USB thread puts the
 // datagrams of each NTB OUT into the other queue, this file's thread turns them into mbufs. Only counts are logged.
 #include <IOKit/IOLib.h>
@@ -349,7 +351,7 @@ void netThread(void *arg, wait_result_t)
     if (taken) pianonet::usbKick();   // room for the next NTB from the Mac
     if (!named && bsdName()) {
       named = true;
-      IOLog("PianoDwc3: net: macOS named the interface %s (en0 is the built-in one: PianoNullEthernet's, or Wi-Fi's with piano-wifi-en0)\n", bsdName());
+      IOLog("PianoDwc3: net: macOS named the interface %s (not built in; en0 is the built-in Wi-Fi)\n", bsdName());
     }
     const uint64_t now = nowNs(), sum[3] = {gCount.sent + gCount.sendDrops, gCount.received + gCount.receiveDrops + gCount.notUp,
                                             gGadget ? uint64_t(gGadget->ntbErrors) + gGadget->badDatagrams + gGadget->rxDrops : 0};

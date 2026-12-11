@@ -548,10 +548,9 @@ enum : uint32_t {
   kShengInterfaceBinding = 0x40, // interface primary/class/name/grant plus controller discovery identity A/B
   kShengInterfaceUc = 0x80,     // interface-side IOUserClientClass / open path
   kShengAssocState = 0x100,      // supplicant association state, request answers and transition kevs
-  kShengInterfaceName = 0x200,   // publish the BSD name/unit and registry identity before InterfaceNamer waits for IOKit quiet
 };
 constexpr uint32_t kShengAll = kShengMedium | kShengEvents | kShengUcKernel | kShengGrant | kShengMediaFilter |
-                                kShengInterfaceBinding | kShengInterfaceUc | kShengAssocState | kShengInterfaceName;
+                                kShengInterfaceBinding | kShengInterfaceUc | kShengAssocState;
 
 // piano-wifi-ifnet2-old=1 selects the pre-D.1 synchronous/preassigned path for one A/B boot.
 // The default (0, including an omitted argument) is D.1's asynchronous registration path.

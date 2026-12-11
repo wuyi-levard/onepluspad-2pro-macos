@@ -424,11 +424,6 @@ def extra_driver(name):
     shutil.copyfile(DRIVERS / 'soc/camera/Sm8750Camera.json.license', OUTPUT / 'Sm8750Camera.json.license')
 
 
-def null_ethernet():
-    # Upstream's built-in en0, with this tablet's address from the device tree (drivers/common/network).
-    compile_driver('PianoNullEthernet', [DRIVERS / 'common/network/PianoNullEthernet/PianoNullEthernet.cpp'], [INCLUDE])
-
-
 def thermal_driver():
     thermal = DRIVERS / 'soc/thermal'
     stage_common_headers()
@@ -448,7 +443,6 @@ def storage_group(persistent=False):
     compile_driver('NativeRamBlock', [DRIVERS / 'common/ramblock/NativeRamBlock.cpp'],
                    [INCLUDE, WORK / 'out/x12377/xnu-m/osfmk'], ['U:TARGET_OS_OSX', 'TARGET_OS_OSX=1'])
     # drivers/common, like the storage drivers: the same stamp (tools/build storage_version) covers it.
-    null_ethernet()
     software_aes()
     run(sys.executable, DRIVERS / 'common/boot-mailbox/compile.py')
 

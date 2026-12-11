@@ -62,9 +62,11 @@ Nothing above level 1 has run on hardware yet: read one boot's log before raisin
   frames, the peer's association (WPA2: the four-way handshake still to come), the station up; watched for
   `piano-wifi-l7hold` ms or until the access point ends it, then taken down. The log has states, status codes, the AID and
   lengths, never a name, an address or a key. `piano-wifi-l7=N` switches its pieces (WifiSta.h `kStaFlag*`).
-- The macOS side (`PianoWifiEthernet.cpp`, its own kext): an `IOEthernetController` publishing `en1` built in and **link down**
-  with that scan list, gated on the resource `PianoWifiLink` which only a level 6 that came up publishes. On the tablet,
-  `tooling/native/piano-wifi` prints the list (addresses masked, `--full` for all of it, `status` for the ladder's result).
+- The macOS side (`PianoWifiEthernet.cpp`, its own kext): an `IOEthernetController` on PianoWifi publishing the built-in
+  primary `en0`, **link down** until the station's port opens. PianoWifi carries what a Mac's device tree carries on its Wi-Fi
+  function (`built-in`, `network-interface-unit-en` = 0, `local-mac-address`) and registers at its start, at every level, so
+  `en0` is there from the boot on whatever the firmware and the radio do. The scan list stays PianoWifi's property; on the
+  tablet `tooling/native/piano-wifi` prints it (addresses masked, `--full` for all of it, `status` for the ladder's result).
 - Power: the radio is off below `piano-wifi=2`; from there the driver joins the power tree and a suspend stops the radio (the
   scan, the device, the rings, then WLAN_EN low and PERST# asserted), with nothing brought back on the wake.
 
@@ -97,7 +99,7 @@ meanings: `docs/drivers/wifi.md`.
 | `WifiNet.h`, `PianoWifiNet.h` | the network boundary (docs §13.7): `PianoWifiNet.h` is the C contract en0 and user space include (the in-kernel frame interface, the 802.1X port's messages); `WifiNet.h` its portable side (the messages read and built, EAPOL frames wrapped, the handshake's messages named, the frame queue, the keys' order) |
 | `WifiDot11.h` | portable: the 802.11 frames of the join (authentication, association request with the RSN element, the answers, deauthentication), from IEEE 802.11 |
 | `WifiProfile.h` | the join profile's structure and rules, shared with `tooling/native/piano-wifi-join` |
-| `PianoWifiEthernet.cpp` | the macOS side: `en0` on the 27.3 line (built in) with the scan list, and with level 8 the station's 802.3 frames and link through PianoWifi's boundary; its own kext, gated on the resource `PianoWifiLink`, linked against PianoWifi |
+| `PianoWifiEthernet.cpp` | the macOS side: the built-in primary `en0`, and with level 8 the station's 802.3 frames and link through PianoWifi's boundary; its own kext, matched on PianoWifi from the boot on, linked against PianoWifi |
 | `WifiHw.h` | the register facts, each with its source |
 | `SpmiObserver.h`, `SmmuStream.h`, `FatVolume.c/.h` | copies of PianoPower's and PianoDwc3's (`UPSTREAM`; those packages are not modified) |
 | `tests/wifi_host.cpp` | host tests of level 1 against register models (gates, decoders, SMMU, cmd-db, PMIC) |

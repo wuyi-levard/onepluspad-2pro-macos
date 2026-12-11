@@ -190,10 +190,6 @@ Native build inputs
   include, unchanged: the Apple network class declarations (APSL-1.1,
   Copyright (c) 1998-2008, 2021 Apple Inc.; section 7 of that licence also
   permits use under APSL-2.0).
-  drivers/common/network holds package/PianoNullEthernet of
-  UniXNU-xiaomipad8pro 2438556c77c90c22c7b76e57eb8b40c44b35f1af
-  (BSD-2-Clause-Patent, credits in its UPSTREAM) unchanged without the
-  package/ prefix (drivers/common/network/ORIGIN.toml).
 
   The Metal patch metal-render-state-dedup ports UniXNU/AdrenoMetal (MIT)
   1ec39241a3648ed18024d6434dc8797c32e93d82.

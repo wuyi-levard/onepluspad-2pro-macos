@@ -16,7 +16,7 @@ WORK = Path.cwd()
 INPUTS = Path('/build/driver-inputs')
 OBJECTS = Path('/build/native-kexts')
 KEEP = Path('/project/kernel/config/desktop-kc-keep.txt')
-MODULES = ('ARMPlatformStandIn', 'NativeUfs', 'NativeRamBlock', 'NativeGopDisplay', 'PianoNullEthernet',
+MODULES = ('ARMPlatformStandIn', 'NativeUfs', 'NativeRamBlock', 'NativeGopDisplay',
            'SoftwareAES', 'ErhaiBootMailbox', 'ErhaiTouch', 'PianoA830', 'Sm8750Video', 'PianoDpu', 'PianoInput',
            'Sm8750Thermal', 'PianoPolicy', 'PianoDwc3', 'PianoWifi', 'PianoWifiEthernet', 'Sm8750Bluetooth',
            'ErhaiAdsp', 'ErhaiAudio', 'ErhaiAudioOutput', 'ErhaiPower', 'ErhaiPump', 'ErhaiBacklight',

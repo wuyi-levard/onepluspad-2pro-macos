@@ -9,7 +9,7 @@ the UEFI in device mode, enumerates on the Mac as CDC-ACM serial ports.
 - port 2, only with `piano-usb-hid=1`: input from the Mac (`tooling/native/piano-input.py`) into a keyboard and a pointer HID
   device (`PianoUsbHID`, PianoKeyboard's report descriptors);
 - only with `piano-usb-net=1`: a CDC-NCM network function after the ports, an Ethernet link to the Mac (the Mac's own NCM
-  driver; on the tablet `PianoUsbNet`, an IOEthernetController, not built-in: en0 stays PianoNullEthernet's).
+  driver; on the tablet `PianoUsbNet`, an IOEthernetController, not built-in: en0 is the built-in Wi-Fi's).
 
 Design, hardware facts, boot arguments, test plan and the Mac-side commands: `docs/drivers/usb-device-debug.md`.
 

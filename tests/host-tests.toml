@@ -209,6 +209,11 @@ done
 '''
 
 [[test]]
+name = "wifi-en0"
+paths = ["drivers/soc/wifi/PianoWifiEthernet.json", "tests/collection/test_wifi_en0.py"]
+run = "python3 -m unittest discover -s tests/collection -p test_wifi_en0.py"
+
+[[test]]
 name = "camera"
 paths = ["drivers/soc/camera/", "boards/erhai/board.toml", "pins/camera.lock.toml"]
 needs = ["BUILD"]
