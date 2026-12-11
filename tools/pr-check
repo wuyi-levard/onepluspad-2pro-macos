@@ -24,6 +24,7 @@ to challenge the plan in a fresh session before writing code.
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+import fnmatch
 import functools
 import os
 from pathlib import Path
@@ -525,13 +526,16 @@ def _in_tree(rev, path):
 
 
 NAMED_SOURCE = re.compile(r'[\w.-]+\.(?:c|cc|cpp|h|hpp|m|mm)\b')
+SOURCE_SUFFIXES = ('.c', '.cc', '.cpp', '.h', '.hpp', '.m', '.mm')
+RUNNER_SUFFIXES = ('', '.sh', '.py')
+GLOB = re.compile(r'[^\s"\'()\[\],=;|&<>`]*\*[^\s"\'()\[\],=;|&<>`]*')
 
 
-def _indirect_subjects(rev, path, seen):
+def _subjects(rev, path, seen):
     """The non-test files a test builds at rev: those it includes, also through its test headers, or, for a runner
     script, the sources it names."""
     here = os.path.dirname(path)
-    script = not path.endswith(('.c', '.cc', '.cpp', '.h', '.hpp', '.m', '.mm'))
+    script = not path.endswith(SOURCE_SUFFIXES)
     found = []
     for line in show(rev, path):
         match = None if script else QUOTED_INCLUDE.match(line)
@@ -544,29 +548,61 @@ def _indirect_subjects(rev, path, seen):
                         found.append(candidate)
                     elif candidate not in seen:
                         seen.add(candidate)
-                        found += _indirect_subjects(rev, candidate, seen)
+                        found += _subjects(rev, candidate, seen)
                     break
     return found
 
 
-def _subject_removed(rev, path):
-    """A test deleted at rev with what it tests: a non-test file it includes is deleted at rev too, so it no longer
-    builds. A test's header that includes none goes when nothing left in its directory includes it."""
-    here = os.path.dirname(path)
-    subjects = []
-    for line in show(f'{rev}^', path):
-        match = QUOTED_INCLUDE.match(line)
-        for directory in (here, os.path.dirname(here)) if match else ():
-            candidate = os.path.normpath(os.path.join(directory, match.group(1)))
-            if _in_tree(f'{rev}^', candidate):
-                if not is_test(candidate):
-                    subjects.append(candidate)
-                break
-    subjects += _indirect_subjects(f'{rev}^', path, {path})
-    if subjects:
-        return not all(_in_tree(rev, s) for s in subjects)
-    return path.endswith('.h') and git('grep', '-q', '-F', f'"{os.path.basename(path)}"', rev, '--', here,
-                                       check=False) is None
+def _globbed(path, text):
+    """Whether a glob in a runner's text takes path: by its directory when the glob names one, else by file name."""
+    for token in GLOB.findall(text):
+        head, _, tail = token.rpartition('/')
+        if '.' not in tail:
+            continue
+        if head and '$' not in head:
+            if fnmatch.fnmatchcase(path, token) or fnmatch.fnmatchcase(path, '*/' + token):
+                return True
+        elif fnmatch.fnmatchcase(os.path.basename(path), tail):
+            return True
+    return False
+
+
+def _runner(path):
+    return path == 'tests/host-tests.toml' or Path(path).suffix in RUNNER_SUFFIXES
+
+
+def _run_from(rev, path, seen=()):
+    """Whether something at rev^ that rev keeps runs test path: tests/host-tests.toml or a runner script names it (a
+    source also by its stem, which runners loop over) or, beside it, takes it by a glob, or a test beside it that is run
+    includes it."""
+    parent, name, here = f'{rev}^', os.path.basename(path), os.path.dirname(path)
+    beside = {here, os.path.dirname(here)}
+    seen = {*seen, path}
+    patterns = ['-e', name] + (['-e', Path(name).stem] if path.endswith(SOURCE_SUFFIXES) else [])
+    hits = git('grep', '-l', '-w', '-F', *patterns, parent, '--', check=False) or ''
+    for hit in hits.splitlines():
+        other = hit.split(':', 1)[1]
+        if other in seen or not _in_tree(rev, other):
+            continue
+        if _runner(other):
+            return True
+        if (is_test(other) and os.path.dirname(other) in beside
+                and any((m := QUOTED_INCLUDE.match(line)) and os.path.basename(m.group(1)) == name
+                        for line in show(parent, other))
+                and _run_from(rev, other, seen)):
+            return True
+    listed = git('ls-tree', '--name-only', parent, '--', *(d + '/' for d in beside if d), check=False) or ''
+    for other in ['tests/host-tests.toml', *listed.splitlines()]:
+        if (_runner(other) and other not in seen and _in_tree(rev, other)
+                and _globbed(path, '\n'.join(show(parent, other)))):
+            return True
+    return False
+
+
+def _guards_live_code(rev, path):
+    """A test deleted at rev that guarded code still running: something rev keeps ran it, and all it builds is still
+    there. A test nothing ran cannot fail, and one whose code goes with it has nothing left to check."""
+    return _run_from(rev, path) and all(_in_tree(rev, s) for s in _subjects(f'{rev}^', path, {path}))
 
 
 IDENTIFIER = re.compile(r'\b[A-Za-z_]\w{2,}\b')
@@ -684,7 +720,7 @@ def check_lines(rev, short, files, pins, imported=False):
         in_kernel_or_drivers = path.startswith(('kernel/', 'drivers/'))
         in_spdx_guarded = path.startswith(('kernel/', 'drivers/', 'boot/menu/', 'userland/'))
         if f.status == 'D':
-            if is_test(f.old) and not upstream and not _copy_kept(rev, f.old) and not _subject_removed(rev, f.old):
+            if is_test(f.old) and not upstream and not _copy_kept(rev, f.old) and _guards_live_code(rev, f.old):
                 report('FAIL', 'dead', f'{short}:{f.old}', 'deletes a test file; keep the test, and change what it checks '
                        'only together with the behaviour it checks, saying why in the commit message')
             continue

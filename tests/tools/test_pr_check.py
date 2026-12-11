@@ -83,6 +83,15 @@ def init_sample_repo(tmp):
     return repo
 
 
+def run_entry(repo, *commands):
+    """tests/host-tests.toml with one test running the commands, as the run entry of the tests they name."""
+    (repo / 'tests').mkdir(exist_ok=True)
+    run = '\\n'.join(commands)
+    (repo / 'tests/host-tests.toml').write_text('# SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+                                                f'[[test]]\nname = "fixture"\npaths = ["drivers/"]\nrun = "{run}"\n',
+                                                encoding='utf-8')
+
+
 def make_pr_body(design_line):
     prefix = f'{design_line}\n\n' if design_line is not None else ''
     return (prefix +
@@ -567,6 +576,7 @@ class PrCheckTests(unittest.TestCase):
                 (repo / f'drivers/soc/{tree}/tests').mkdir(parents=True)
                 (repo / f'drivers/soc/{tree}/tests/check.c').write_text(body, encoding='utf-8')
             (repo / 'drivers/soc/b/tests/only.c').write_text(body + '// b\n', encoding='utf-8')
+            run_entry(repo, 'cc drivers/soc/a/tests/check.c', 'cc drivers/soc/b/tests/check.c', 'cc drivers/soc/b/tests/only.c')
             run_git(repo, 'add', '.')
             run_git(repo, 'commit', '-q', '-m', 'base: two copies of a test')
             run_git(repo, 'checkout', '-q', '-b', 'dedupe')
@@ -576,7 +586,7 @@ class PrCheckTests(unittest.TestCase):
             res = self.run_check(repo, '--base', 'main', '--no-tests')
             self.assertNotIn('FAIL dead ', res.stdout)
 
-            # A test whose content is nowhere else is still a deleted test.
+            # A test that runs and whose content is nowhere else is still a deleted test.
             run_git(repo, 'rm', '-q', 'drivers/soc/b/tests/only.c')
             run_git(repo, 'commit', '-q', '--amend', *message)
             res = self.run_check(repo, '--base', 'main', '--no-tests')
@@ -616,6 +626,7 @@ class PrCheckTests(unittest.TestCase):
                 spdx + '#include "Gone.h"\n#include "helper.h"\nint main(void) { return gone() + HELPER; }\n', encoding='utf-8')
             (repo / 'drivers/soc/a/tests/kept.c').write_text(spdx + '#include "Kept.h"\nint main(void) { return kept(); }\n',
                                                              encoding='utf-8')
+            run_entry(repo, 'cc drivers/soc/a/tests/gone.c', 'cc drivers/soc/a/tests/kept.c')
             run_git(repo, 'add', '.')
             run_git(repo, 'commit', '-q', '-m', 'base: two headers and their tests')
             run_git(repo, 'checkout', '-q', '-b', 'remove')
@@ -679,6 +690,7 @@ class PrCheckTests(unittest.TestCase):
                 '#!/bin/sh\n# SPDX-License-Identifier: BSD-2-Clause-Patent\ncc "$D/Gone.c" tests/sim.c\n', encoding='utf-8')
             (repo / 'drivers/soc/a/tests/run-kept.sh').write_text(
                 '#!/bin/sh\n# SPDX-License-Identifier: BSD-2-Clause-Patent\ncc "$D/Kept.c"\n', encoding='utf-8')
+            run_entry(repo, 'sh drivers/soc/a/tests/run.sh', 'sh drivers/soc/a/tests/run-kept.sh')
             run_git(repo, 'add', '.')
             run_git(repo, 'commit', '-q', '-m', 'base: a library, its tests and runners')
             run_git(repo, 'checkout', '-q', '-b', 'remove')
@@ -696,6 +708,37 @@ class PrCheckTests(unittest.TestCase):
             self.assertIn('FAIL dead ', res.stdout)
             self.assertIn('run-kept.sh', res.stdout)
             self.assertNotIn('sim.c', res.stdout)
+
+    def test_removing_a_test_nothing_runs_is_not_a_deleted_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_sample_repo(tmp)
+            spdx = '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+            test = spdx + '#include "Kept.h"\nint main(void) { return kept(); }\n'
+            (repo / 'drivers/soc/a/tests').mkdir(parents=True)
+            (repo / 'drivers/soc/a/Kept.h').write_text(spdx + 'static inline int kept(void) { return 0; }\n', encoding='utf-8')
+            for name in ('named.c', 'orphan.c', 'swept_one.c'):
+                (repo / f'drivers/soc/a/tests/{name}').write_text(test + f'// {name}\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/sweep.py').write_text(
+                '# SPDX-License-Identifier: BSD-2-Clause-Patent\nfrom pathlib import Path\n'
+                "for test in sorted(Path(__file__).parent.glob('swept_*.c')):\n    print(test)\n", encoding='utf-8')
+            run_entry(repo, 'cc drivers/soc/a/tests/named.c', 'python3 drivers/soc/a/tests/sweep.py')
+            run_git(repo, 'add', '.')
+            run_git(repo, 'commit', '-q', '-m', 'base: a header, its tests and their runners')
+            run_git(repo, 'checkout', '-q', '-b', 'remove')
+            run_git(repo, 'rm', '-q', 'drivers/soc/a/tests/orphan.c')
+            message = ['-m', 'a: remove the test nothing runs', '-m', 'No runner names it, so it cannot fail.']
+            run_git(repo, 'commit', '-q', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertNotIn('FAIL dead ', res.stdout)
+
+            # A test a runner beside it takes by a glob, and one the host tests name, still run code that stays.
+            run_git(repo, 'rm', '-q', 'drivers/soc/a/tests/swept_one.c', 'drivers/soc/a/tests/named.c')
+            run_git(repo, 'commit', '-q', '--amend', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertIn('FAIL dead ', res.stdout)
+            self.assertIn('swept_one.c', res.stdout)
+            self.assertIn('named.c', res.stdout)
+            self.assertNotIn('orphan.c', res.stdout)
 
 
 if __name__ == '__main__':
