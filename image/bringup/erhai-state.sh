@@ -47,18 +47,6 @@ if ($watch) {
 open(STDOUT, '>', '/dev/console') or die "console: $!";
 $| = 1;
 
-my $firmware_child;
-my $gpu_plist = '/Library/LaunchDaemons/org.unixnu.adreno-firmware.plist';
-if ($watch && grep { $_ eq '--start-gpu' } @ARGV && !-e $gpu_plist) {
-    # Fallback for older Data volumes without the LaunchDaemon plist.
-    my $loader = '/Library/PrivilegedHelperTools/adreno-firmware';
-    if (-x $loader) {
-        $firmware_child = fork();
-        if (!defined $firmware_child) { warn "firmware helper: fork: $!"; }
-        elsif (!$firmware_child) { exec {$loader} $loader; exit 1; }
-    }
-}
-
 my @services = qw(WindowServer loginwindow Dock Finder SystemUIServer opendirectoryd fskitd logd cryptexd apsd);
 my (%read_file, %reported);
 my $last_window_pid = 0;
@@ -202,7 +190,6 @@ my $next = clock_gettime(CLOCK_MONOTONIC);
 my $last_sample = $next;
 my $healthy_passes = 0;
 while (1) {
-    undef $firmware_child if $firmware_child && waitpid($firmware_child, 1) == $firmware_child;
     my %running;
     my ($window_pid, $sampled) = (0, 0);
     if (open(my $ps, '-|', '/bin/ps', '-Aww', '-o', 'pid=,comm=')) {
@@ -246,5 +233,4 @@ while (1) {
     $next += 15 while $next <= $now;
     sleep($next - $now);
 }
-waitpid($firmware_child, 0) if $firmware_child;
 PERL

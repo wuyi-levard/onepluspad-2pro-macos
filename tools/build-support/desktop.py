@@ -39,14 +39,12 @@ PROJECT_MOUNTS = (
 )
 # Directories that the user and other software install into stay writable directories of the Data volume. A component staged for
 # one of them goes to the image's own tree instead, and text files that name its path are rewritten. The third field says whether
-# the old path stays as a symbolic link to the new one: programs a person runs by name or sees in the Finder, the script an
-# installed Data volume's rc.server names, and the display override WindowServer reads. The Data seed holds these links, so they
-# are there before WindowServer and the Finder start on the first boot; image/project-links.sh keeps them at every boot.
+# the old path stays as a symbolic link to the new one: programs a person runs by name or sees in the Finder, and the display
+# override WindowServer reads. The Data seed holds these links for the first boot; image/project-links.sh keeps them.
 RELOCATED = (
     ('usr/local/bin/', 'opt/erhai/bin/', True),
     ('usr/local/libexec/', 'opt/erhai/libexec/', False),
     ('Library/PrivilegedHelperTools/', 'opt/erhai/libexec/', False),
-    ('Library/Scripts/', 'opt/erhai/libexec/', True),
     ('Applications/', 'opt/erhai/Applications/', True),
     ('Library/LaunchDaemons/', 'System/Library/LaunchDaemons/', False),
     ('Library/LaunchAgents/', 'System/Library/LaunchAgents/', False),
@@ -206,7 +204,7 @@ def desktop_recipe(output, recipe, work, development=False):
     add(PROJECT / 'image/org.erhai.boot-healthy.plist', 'System/Library/LaunchAgents/org.erhai.boot-healthy.plist')
     # /private/etc is the administrator's: this one line stays in the Data volume and only starts the image's script.
     add(PROJECT / 'image/desktop-rc.sh', 'private/etc/rc.server', 'Data', mode=0o755)
-    add(PROJECT / 'image/bringup/erhai-state.sh', 'Library/Scripts/erhai-state.sh', mode=0o755)
+    add(PROJECT / 'image/bringup/erhai-state.sh', 'opt/erhai/libexec/erhai-state.sh', mode=0o755)
     add(*display_override(work))
 
     for item in options.get('file', []):
