@@ -4,7 +4,7 @@
 #include "ChargeContract.h"
 #include "../include/PianoUsbcContract.h"
 
-/* Called only by the command owner's worker, after serviceMca. An ACK's
+/* Called only by the command owner's worker. An ACK's
  * MessageIn is never exposed as connector status. No commands are generated. */
 static inline PianoUsbcObservation piano_usbc_observe(const PianoChargeContract *c,
                                                      int owned, int ready, uint64_t now_ms)

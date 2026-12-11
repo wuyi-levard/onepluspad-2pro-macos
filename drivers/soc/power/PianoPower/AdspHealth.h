@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
-/* The pieces of the DSP's health (piano_adsp_health) and of the quiet flag (piano_adsp_quiet) that are decisions rather than reads:
- * when the DSP counts as up, how the link generation moves, and when PianoPower raises and drops the quiet for a charger generation.
+/* The pieces of the DSP's health (piano_adsp_health) that are decisions rather than reads: when the DSP counts as up and how the
+ * link generation moves.
  * Portable C, header only, host-tested (tests/ports_host.cpp). */
 #ifndef ADSP_HEALTH_H
 #define ADSP_HEALTH_H
@@ -44,34 +44,6 @@ static inline void adsp_link_broken(AdspLinkTrack *t, int broken)
 {
     if (broken && !t->broken) t->generation++;
     t->broken = broken ? 1 : 0;
-}
-
-/* The quiet for one charger generation: raised when the charger codec links (a new generation: links moved), dropped when the charger
- * is configured (piano_mca_configured), when the codec is unlinked, or after cap_ms. */
-enum {PowerQuietNone = 0, PowerQuietRaised = 1, PowerQuietReleased = 2, PowerQuietTimedOut = 3, PowerQuietDropped = 4};
-typedef struct {
-    uint8_t raised;
-    uint32_t links_seen;
-    uint64_t since_ms;
-    uint32_t raises, releases, timeouts;
-} PowerQuiet;
-
-/* One pass: linked = the codec talks to a charger generation, links = its link count, configured = that generation is configured.
- * Returns a PowerQuiet* event; q->raised is the flag. */
-static inline int power_quiet_step(PowerQuiet *q, int linked, uint32_t links, int configured, uint64_t now_ms, uint32_t cap_ms)
-{
-    if (linked && links != q->links_seen) {
-        q->links_seen = links;
-        q->since_ms = now_ms;
-        q->raised = 1;
-        q->raises++;
-        return PowerQuietRaised;
-    }
-    if (!q->raised) return PowerQuietNone;
-    if (!linked) {q->raised = 0; return PowerQuietDropped;}
-    if (configured) {q->raised = 0; q->releases++; return PowerQuietReleased;}
-    if (now_ms - q->since_ms >= cap_ms) {q->raised = 0; q->timeouts++; return PowerQuietTimedOut;}
-    return PowerQuietNone;
 }
 
 #ifdef __cplusplus

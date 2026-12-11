@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
 /* The USB-C port events' fan-out (PianoAdspContract.h, "USB-C port events"): PianoPower's side. A small read-only table of client
- * callbacks and the one call PianoPower.cpp makes after the charger codec took a port notification (PianoMca.c receive_pan, McaPanNotified):
- * nothing here sends, acknowledges or decides anything; without a registered client a notification costs one atomic load.
+ * callbacks and the one call the charger driver makes after its codec took a port notification: nothing here sends, acknowledges
+ * or decides anything; without a registered client a notification costs one atomic load.
  * Portable C, no allocation, no I/O; registration and delivery use atomics (no lock: a client registers from its own thread while
  * PianoPower's thread may be delivering). Host-tested (tests/port_events_host.cpp). docs/drivers/displayport.md D2. */
 #ifndef PIANO_PORT_EVENTS_H

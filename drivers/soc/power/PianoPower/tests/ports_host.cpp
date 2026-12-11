@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Host tests of the DSP client contract's decisions (PianoAdspContract.h): the QRTR client port table against the router codec fed with
-// the remote name service's packets (QrtrPorts.c, QcomQrtr.c), the health pieces and the quiet flag (AdspHealth.h), the charger
-// codec's "configured" (PianoMca.c) the quiet waits for, and GLINK answering a channel the DSP opened before a client registered it.
+// the remote name service's packets (QrtrPorts.c, QcomQrtr.c), the health pieces (AdspHealth.h), and GLINK answering a channel the
+// DSP opened before a client registered it.
 #include <cstdio>
 #include <cstring>
-#include <map>
 #include <string>
 #include <vector>
 extern "C" {
@@ -12,7 +11,6 @@ extern "C" {
 #include "QcomQrtr.h"
 #include "QrtrPorts.h"
 #include "AdspHealth.h"
-#include "PianoMca.h"
 }
 
 static int failures;
@@ -260,77 +258,6 @@ static void testHealth()
     CHECK(l.generation == 2 && !l.broken);
 }
 
-static void testQuiet()
-{
-    PowerQuiet q = {};
-    CHECK(power_quiet_step(&q, 0, 0, 0, 1000, 60000) == PowerQuietNone && !q.raised);   // no charger yet: no quiet
-    CHECK(power_quiet_step(&q, 1, 1, 0, 2000, 60000) == PowerQuietRaised && q.raised);  // the first generation links
-    CHECK(power_quiet_step(&q, 1, 1, 0, 5000, 60000) == PowerQuietNone && q.raised);
-    CHECK(power_quiet_step(&q, 1, 1, 1, 6000, 60000) == PowerQuietReleased && !q.raised && q.releases == 1);
-    CHECK(power_quiet_step(&q, 1, 1, 0, 7000, 60000) == PowerQuietNone && !q.raised);   // later writes (an attach): not again
-    // A new generation: raised again; never configured: released after the cap.
-    CHECK(power_quiet_step(&q, 1, 2, 0, 10000, 60000) == PowerQuietRaised && q.raises == 2);
-    CHECK(power_quiet_step(&q, 1, 2, 0, 69999, 60000) == PowerQuietNone && q.raised);
-    CHECK(power_quiet_step(&q, 1, 2, 0, 70000, 60000) == PowerQuietTimedOut && !q.raised && q.timeouts == 1);
-    // Unlinked while raised: dropped (nothing to configure); the next link raises it again.
-    CHECK(power_quiet_step(&q, 1, 3, 0, 80000, 60000) == PowerQuietRaised);
-    CHECK(power_quiet_step(&q, 0, 3, 0, 81000, 60000) == PowerQuietDropped && !q.raised);
-    CHECK(power_quiet_step(&q, 1, 4, 0, 82000, 60000) == PowerQuietRaised);
-}
-
-// The charger codec: configured once a whole cycle ends with nothing to write and the port enable answered or timed out. The model
-// answers reads with a DCP at 5 V and reads back what was written (as the firmware does for the input limit).
-static void answerAll(PianoMca &m, std::map<uint32_t, uint32_t> &props)
-{
-    uint8_t out[PIANO_MCA_REQUEST_BYTES], resp[PIANO_MCA_RESPONSE_BYTES];
-    for (unsigned guard = 0; guard < 400; ++guard) {
-        const uint32_t len = piano_mca_next(&m, out);
-        if (!len) break;
-        std::memset(resp, 0, sizeof resp);
-        std::memcpy(resp, out, 16);
-        put32(resp + 16, 0);
-        put32(resp + 20, le32(out + 16));
-        const uint32_t prop = le32(out + 12);
-        if (le32(out + 8) == PIANO_MCA_OP_READ) put32(resp + 24, props.count(prop) ? props[prop] : 0);
-        else props[prop] = le32(out + 20);
-        piano_mca_receive(&m, resp, sizeof resp);
-    }
-}
-
-static void testConfigured()
-{
-    // Read only (piano-power-write=0): the first cycle and the enable's answer.
-    std::map<uint32_t, uint32_t> props = {{PIANO_MCA_BUS_VOLTAGE, 5000000}, {PIANO_MCA_REAL_TYPE, PIANO_MCA_TYPE_DCP},
-                                          {PIANO_MCA_TBAT, 25}, {PIANO_MCA_CHARGE_ENABLE, 1}, {PIANO_MCA_ICL, 100}};
-    PianoMca r;
-    piano_mca_init(&r, 0, 0);
-    piano_mca_link(&r, 1);
-    CHECK(!piano_mca_configured(&r));
-    answerAll(r, props);
-    CHECK(!piano_mca_configured(&r));   // the port enable not answered yet
-    uint8_t pan[PIANO_MCA_PAN_REQUEST_BYTES];
-    CHECK(piano_mca_pan_next(&r, pan));
-    piano_mca_pan_timeout(&r);
-    CHECK(piano_mca_configured(&r));
-    piano_mca_link(&r, 0);
-    CHECK(!piano_mca_configured(&r));
-    // With writes and the board configuration: only once the board and the policy's writes are through and a cycle ended clean.
-    PianoMca w;
-    piano_mca_init(&w, 1, 0);
-    piano_mca_allow_board(&w, 1);
-    piano_mca_link(&w, 1);
-    CHECK(piano_mca_pan_next(&w, pan));
-    uint8_t reply[16] = {};
-    put32(reply, PIANO_MCA_OWNER_PAN); put32(reply + 4, PIANO_MCA_TYPE_REQUEST); put32(reply + 8, PIANO_MCA_PAN_WRITE);
-    CHECK(piano_mca_receive(&w, reply, sizeof reply) == McaPanDone);
-    CHECK(!piano_mca_configured(&w));
-    answerAll(w, props);   // the reads, the board configuration, the reads again, the limits, a clean cycle
-    CHECK(piano_mca_configured(&w) && w.board_done == 7 && w.icl_set == 1500 && w.writes_ok == 5);   // CP, OTG, CID, ICL, FCC
-    // A later cycle with new writes (a detach) does not make it unconfigured for the quiet's purpose: the quiet is per generation.
-    piano_mca_link(&w, 0);
-    CHECK(!piano_mca_configured(&w));
-}
-
 // ---- GLINK: the DSP opens a channel before any client registered it (a client kext that starts late) ----
 struct Fifos {
     volatile uint32_t txHead = 0, txTail = 0, rxHead = 0, rxTail = 0;
@@ -428,8 +355,6 @@ int main()
     testRouterPorts();
     testFlowControl();
     testHealth();
-    testQuiet();
-    testConfigured();
     if (failures) {std::printf("ports_host: %d failure(s)\n", failures); return 1;}
     std::printf("ports_host: all passed\n");
     return 0;

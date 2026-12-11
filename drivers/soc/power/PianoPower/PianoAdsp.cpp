@@ -212,7 +212,7 @@ IOLock *clientLock() {
     IOLockFree(fresh);
     return expected;
 }
-// PianoPower's own channels: the router (PianoQrtr.c) and the charger (PianoPower.cpp).
+// PianoPower's own channels: the router (PianoQrtr.c) and the charger (ErhaiPower).
 bool ownChannel(const char *name) {return !strcmp(name, "IPCRTR") || !strcmp(name, "PMIC_RTR_ADSP_APPS");}
 uint64_t nowMs() {
     uint64_t ns = 0;

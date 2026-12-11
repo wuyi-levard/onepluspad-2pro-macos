@@ -441,9 +441,9 @@ UniXNU-xiaomipad8pro (Leo Zhang), revision 3365412ecd7bfe63fd7a7c83e309a25c8bec6
   The six-amp graph follows packaging/audio/OnePlus-Pad-2-Pro.m4 from
   yzddmr6/onepluspad-2pro-mainline 7b862f9066dbc53f8646e7513188c7adb4400280
   (BSD-3-Clause).
-  drivers/soc/power holds package/PianoPower, package/include and
-  package/PianoWifi/WifiSmmuWindow.h and WifiHw.h of that revision unchanged
-  without the package/ prefix (drivers/soc/power/ORIGIN.toml);
+  drivers/soc/power holds the package/PianoPower files these drivers build,
+  package/include and package/PianoWifi/WifiSmmuWindow.h and WifiHw.h of that
+  revision without the package/ prefix (drivers/soc/power/ORIGIN.toml);
   include/PianoGpuQualificationDisplay.h and PianoPower/Sm8750Scm.{c,h} are MIT.
   drivers/soc/audio holds package/PianoAudio of that revision unchanged
   without the package/ prefix (drivers/soc/audio/ORIGIN.toml).
@@ -500,8 +500,9 @@ Native battery and USB-C contract reporting
   under drivers/soc/power/protocol. The codec credits UniXNU-sheng.
   lenzhang/UniXNU-xiaomipad8pro (Leo Zhang), BSD-2-Clause-Patent,
   3365412ecd7bfe63fd7a7c83e309a25c8bec6119, provides the IOPMPowerSource
-  publication pattern (PianoBattery.cpp) and the ChargeContract.h UCSI codec.
-  Both files are in drivers/soc/power/PianoPower, imported from that revision.
+  publication pattern of its PianoBattery.cpp, adapted in
+  drivers/soc/power/PowerSource.cpp, and the ChargeContract.h UCSI codec in
+  drivers/soc/power/PianoPower, imported from that revision.
 
 Erhai panel backlight
   The software I2C transport, the NativeGopDisplay brightness notification and
