@@ -5,7 +5,7 @@ The disk is what the native block driver serves from the macOS partition. Like a
 partition table (512-byte sectors, the driver's block size) with the iBoot system container (Apple_APFS_ISC: the xART and
 Hardware volumes that launchd's mount phase looks for in a container of its own) and the main container. The main container
 is Apple's OS image, grown in place to fill its partition, with the Data, Preboot and VM volumes added and the Data volume
-in a group with Apple's System volume (image/macOS-DroidVM/scripts/apfs-add-volumes.py): of the System volume only its group
+in a group with Apple's System volume (image/apfs-tools/scripts/apfs-add-volumes.py): of the System volume only its group
 UUID changes, as a restore leaves it.
 
 The macOS partition holds the disk as a self-contained store (drivers/common/ramblock/PersistOverlay.h): block 0 the
@@ -98,7 +98,7 @@ def copy_into(source, disk, offset):
 
 def volume_tools(mkapfs):
     """macOS-DroidVM's apfs-add-volumes.py, with the pinned mkapfs."""
-    spec = importlib.util.spec_from_file_location('apfs_add_volumes', HERE / 'macOS-DroidVM/scripts/apfs-add-volumes.py')
+    spec = importlib.util.spec_from_file_location('apfs_add_volumes', HERE / 'apfs-tools/scripts/apfs-add-volumes.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.MKAPFS = Path(mkapfs)

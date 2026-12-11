@@ -24,8 +24,8 @@ def identity(cryptex_in_system):
     if len(apple) != 3:
         raise ValueError(f'pins/apple.lock.toml lacks a system image of {build}')
     tools = tomllib.loads((REPO / 'pins/image-tools.lock.toml').read_text())
-    files = ['image/system_disk.py', 'image/system-cryptex.sh', 'image/macOS-DroidVM/scripts/apfs-add-volumes.py',
-             'image/macOS-DroidVM/scripts/grow-data-store.py']
+    files = ['image/system_disk.py', 'image/system-cryptex.sh', 'image/apfs-tools/scripts/apfs-add-volumes.py',
+             'image/apfs-tools/scripts/grow-data-store.py']
     files += ['image/' + patch for patch in tools['apfsprogs'].get('patches', [])]
     # Of build_volumes.py only what the system volumes take (the volume UUIDs and the archive options): the rest of that file
     # fills the Data volume and builds the project image, and a change there must not make an upgrade demand a new system.

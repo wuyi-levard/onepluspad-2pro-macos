@@ -778,7 +778,7 @@ Disk image tools
   with the patches in image/patches. image/apfs_vm.py runs them in a
   throwaway KVM guest that boots the pinned Ubuntu
   linux-image-6.14.0-29-generic and its headers packages; the packages keep
-  their copyright files. image/macOS-DroidVM holds, at their upstream
+  their copyright files. image/apfs-tools holds, at their upstream
   paths, scripts/apfs-add-volumes.py, scripts/grow-data-store.py and
   scripts/data_store.py (the offline container growth, volume addition
   and volume group of the system disk) and
