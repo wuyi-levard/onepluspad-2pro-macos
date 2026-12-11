@@ -21,7 +21,7 @@
 // The ABI, as the source read it off 21H461's AudioServerDriverTransports_IOA2 (ASDT::IOA2UserClient) and CoreAudio (HALS_IOA2UCDevice):
 //   registry   the description, as dictionary keys with spaces ("device UID", "output streams"/"input streams", ...); sample rates
 //              are Fixed64 (32.32) SInt64 numbers
-//   open       IOServiceOpen type 0; IOConnectSetNotificationPort type 0 (IOAudio2Notification)
+//   open       IOServiceOpen type 0, HAL hosts only (AudioDriverHost.h); IOConnectSetNotificationPort type 0 (IOAudio2Notification)
 //   memory     type 0: the IOAudio2EngineStatus (>= 0x28 bytes: +0 zero sample time, +8 its host time, +0x10 seed; read twice until
 //              equal; +0x20 the HAL's write end). type 0x10000000 + stream ID: the stream's ring buffer
 //   selectors  0 StartIO, 1 StopIO, 2 SetControlValue, 3 PerformConfigChange, 4 SetNominalSampleRate(Fixed64), 5 SetStreamCurrentFormat
@@ -43,7 +43,9 @@
 #include <kern/clock.h>
 #include <kern/ipc_mig.h>
 #include <kern/thread.h>
+#include <sys/proc.h>
 #include <sys/sysctl.h>
+#include "AudioDriverHost.h"
 #include "AudioPcm.h"
 #include "ErhaiAudioFrontend.h"
 #include "OutputVolume.h"
@@ -170,6 +172,8 @@ public:
     bool initRole(bool input, const char *deviceUID);
     void free() override;
     bool start(IOService *provider) override;
+    IOReturn newUserClient(task_t owningTask, void *securityID, UInt32 type, OSDictionary *properties,
+                           IOUserClient **handler) override;
     EngineStatus *status() { return static_cast<EngineStatus *>(statusMemory->getBytesNoCopy()); }
     uint32_t channels() const { return isInput ? InputChannels : OutputChannels; }
     IOMemoryDescriptor *memory(uint32_t type);
@@ -444,6 +448,21 @@ bool PianoAudioDevice::start(IOService *provider) {
     registerService();
     __atomic_store_n(&gPowerDevices[isInput?1:0],this,__ATOMIC_RELEASE);
     return true;
+}
+
+// Refused before a user client exists, as IOAudio2Device::newUserClient refuses (AudioDriverHost.h).
+IOReturn PianoAudioDevice::newUserClient(task_t owningTask, void *securityID, UInt32 type, OSDictionary *properties,
+                                         IOUserClient **handler) {
+    static uint32_t refused;
+    if (handler) *handler = nullptr;
+    const AudioDriverHost host = audioDriverHost(owningTask);
+    if (!host.allowed()) {
+        if (__atomic_add_fetch(&refused, 1u, __ATOMIC_RELAXED) <= 8)
+            IOLog("PianoAudio: %s open refused: pid %d entitlement %d platform %d\n", uid, proc_selfpid(),
+                  host.entitled, host.platform);
+        return kIOReturnNotPrivileged;
+    }
+    return super::newUserClient(owningTask, securityID, type, properties, handler);
 }
 
 // The one property the HAL writes (HALB_UCObject::SetProperty, through the connection): "exclusive access owner", the pid holding
