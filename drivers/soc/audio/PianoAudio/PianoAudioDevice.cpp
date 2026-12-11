@@ -45,6 +45,7 @@
 #include <kern/thread.h>
 #include <sys/proc.h>
 #include <sys/sysctl.h>
+#include "AudioDeviceControls.h"
 #include "AudioDriverHost.h"
 #include "AudioPcm.h"
 #include "ErhaiAudioFrontend.h"
@@ -465,11 +466,8 @@ IOReturn PianoAudioDevice::newUserClient(task_t owningTask, void *securityID, UI
     return super::newUserClient(owningTask, securityID, type, properties, handler);
 }
 
-// The one property the HAL writes (HALB_UCObject::SetProperty, through the connection): "exclusive access owner", the pid holding
-// hog mode, or -1. VirtualAudio takes hog mode on the device before it builds its ports, and gives up ("Unable to take hog mode") if
-// it is refused. On the Speaker, the kernel's own master volume and mute of level 9 (the transport's control; root through
-// IORegistryEntrySetCFProperties on the device): "piano-audio-volume" (0..100) and "piano-audio-mute" (a boolean). Other keys are
-// accepted and ignored.
+// The HAL writes "exclusive access owner" (the hog pid or -1); refusing it makes VirtualAudio give the device up. Level and
+// mute go to the transport's control (who may set them: AudioDeviceControls.h). Other keys are ignored.
 IOReturn PianoAudioDevice::apply(OSObject *properties, IORegistryEntry *client) {
     OSDictionary *d = OSDynamicCast(OSDictionary, properties);
     if (!d) return kIOReturnBadArgument;
@@ -503,7 +501,13 @@ IOReturn PianoAudioDevice::apply(OSObject *properties, IORegistryEntry *client) 
     return kIOReturnSuccess;
 }
 
-IOReturn PianoAudioDevice::setProperties(OSObject *properties) { return apply(properties, nullptr); }
+// Runs in the caller's thread (is_io_registry_entry_set_properties), so current_task() is the caller.
+IOReturn PianoAudioDevice::setProperties(OSObject *properties) {
+    OSDictionary *d = OSDynamicCast(OSDictionary, properties);
+    const bool levelOrMute = d && (d->getObject(piano_audio_level_key(isInput)) || d->getObject(piano_audio_mute_key(isInput)));
+    if (!audioDeviceControlsAllowed(levelOrMute, callerPrivilege(current_task()))) return kIOReturnNotPrivileged;
+    return apply(properties, nullptr);
+}
 
 IOMemoryDescriptor *PianoAudioDevice::memory(uint32_t type) {
     if (type == StatusType) return statusMemory;

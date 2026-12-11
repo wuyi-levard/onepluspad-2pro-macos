@@ -239,6 +239,15 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-
 '''
 
 [[test]]
+name = "audio-device-controls"
+paths = ["drivers/soc/audio/AudioDeviceControls.h", "drivers/soc/audio/tests/device_controls.cpp", "drivers/soc/audio/PianoAudio/PianoAudioDevice.cpp", "drivers/common/privilege/"]
+run = '''
+grep -q 'audioDeviceControlsAllowed(levelOrMute, callerPrivilege(current_task()))' drivers/soc/audio/PianoAudio/PianoAudioDevice.cpp
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/audio -Idrivers/common/privilege/tests/host drivers/soc/audio/tests/device_controls.cpp -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
 name = "audio-aw88261-sysst"
 paths = ["drivers/soc/audio/AwSysst.h", "drivers/soc/audio/AwRegisters.h", "drivers/soc/audio/Aw88261.cpp", "drivers/soc/audio/tests/aw88261_sysst.cpp"]
 run = '''
