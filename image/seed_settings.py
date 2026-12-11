@@ -19,13 +19,6 @@ SETUP = 'Library/Managed Preferences/com.apple.SetupAssistant.managed.plist'
 GLOBAL = 'Library/Preferences/.GlobalPreferences.plist'
 HITOOLBOX = 'Library/Preferences/com.apple.HIToolbox.plist'
 TEMPLATE = 'Library/User Template'
-# loginwindow keeps the password delay after display sleep or the screen saver as the keybag grace
-# period. Without a keybag (no Secure Enclave here) it derives the delay from com.apple.screensaver
-# askForPassword/askForPasswordDelay only while its oneTimeSSMigrationComplete default reads false,
-# else it locks immediately. ManagedClient rebuilds /Library/Managed Preferences from directory MCX at
-# startup and login, so the forced false lives in the local directory, on the "guest" computer record,
-# which applies to a machine without a record of its own. The delay itself stays macOS's own.
-COMPUTERS = 'private/var/db/dslocal/nodes/Default/computers'
 SKIP_PANES = (
     'Accessibility AdditionalPrivacySettings Appearance AppleID AppStore Biometric Diagnostics '
     'DisplayTone EnableLockdownMode FileVault iCloudDiagnostics iCloudStorage Intelligence Location '
@@ -96,22 +89,6 @@ def input_sources(language):
                {'Bundle ID': bundle, 'Input Mode': mode, 'InputSourceKind': 'Input Mode'}]
     return {'AppleEnabledInputSources': enabled, 'AppleSelectedInputSources': [ABC],
             'AppleCurrentKeyboardLayoutInputSourceID': 'com.apple.keylayout.ABC'}
-
-
-def forced(domain, values):
-    """Directory MCX that ManagedClient composites into forced (managed) preferences."""
-    settings = {'mcx_application_data': {domain: {'Forced': [{'mcx_preference_settings': values}]}}}
-    return {'mcx_settings': [plistlib.dumps(settings).decode()],
-            'mcx_flags': [plistlib.dumps({'has_mcx_settings': True}).decode()]}
-
-
-KEYBAG_GRACE = forced('com.apple.loginwindow', {'oneTimeSSMigrationComplete': False})
-
-
-def keybag_grace():
-    """Let the stock screen lock delay apply without a keybag (see the note above); macOS's own values stay."""
-    guest = dict(name=['guest'], generateduid=[str(uuid.uuid4()).upper()], **KEYBAG_GRACE)
-    yield COMPUTERS + '/guest.plist', plistlib.dumps(guest, fmt=plistlib.FMT_BINARY), 0o600, 0, 0
 
 
 def launchd_overrides(settings, previous):
@@ -224,8 +201,6 @@ def files(settings, originals):
         sources = input_sources(settings.get('language', LANGUAGE))
         if sources:
             yield f'{home}/{HITOOLBOX}', plistlib.dumps(sources, fmt=plistlib.FMT_BINARY), 0o600, uid, 20
-    # Wallpaper, screen saver and lock delay stay macOS's defaults.
-    yield from keybag_grace()
     login = {}
     if settings.get('auto_login'):
         login['autoLoginUser'] = name

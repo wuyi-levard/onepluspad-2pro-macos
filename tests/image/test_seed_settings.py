@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Data seed: macOS defaults kept (wallpaper, screen saver, lock delay); the keybag-less lock fix; the language."""
+"""Data seed: macOS defaults kept (wallpaper, screen saver, lock delay); the language."""
 from pathlib import Path
 import plistlib
 import sys
@@ -11,7 +11,6 @@ sys.path.insert(0, str(REPO / 'image'))
 import seed_settings as seed
 
 HOME = 'Users/erhai'
-GUEST = 'private/var/db/dslocal/nodes/Default/computers/guest.plist'
 ACCOUNT = 'private/var/db/dslocal/nodes/Default/users/erhai.plist'
 
 
@@ -78,21 +77,18 @@ class NativeDefaults(unittest.TestCase):
 
 
 class ScreenLock(unittest.TestCase):
-    def assertForcesMigrationOff(self, record):
-        flags, = record['mcx_flags']
-        self.assertEqual(plistlib.loads(flags.encode()), {'has_mcx_settings': True})
-        settings, = record['mcx_settings']
-        self.assertTrue(settings.startswith('<?xml'))
-        forced = plistlib.loads(settings.encode())['mcx_application_data']['com.apple.loginwindow']['Forced']
-        self.assertEqual(forced, [{'mcx_preference_settings': {'oneTimeSSMigrationComplete': False}}])
+    def assertForcesNothing(self, entries):
+        self.assertFalse([p for p in entries if '/dslocal/nodes/Default/computers/' in p])
+        self.assertLessEqual(set(entries.get(seed.LOGIN, ({},))[0]), {'autoLoginUser', 'accessibilitySettings'})
+        self.assertFalse([p for p, (v, *_) in entries.items() if isinstance(v, dict) and 'mcx_settings' in v])
+        self.assertFalse([p for p, (v, *_) in entries.items() if isinstance(v, dict) and 'mcx_flags' in v])
 
-    def test_keybag_less_lock_uses_the_stock_delay(self):
+    def test_lock_delay_is_the_keybags(self):
+        # The keybag's configuration carries the grace period; the seed forces none of loginwindow's defaults.
         for auto in (True, False):
             entries = seeded(auto_login=auto)
-            guest, mode, uid, gid = entries[GUEST]
-            self.assertEqual((mode, uid, gid), (0o600, 0, 0))
-            self.assertEqual(guest['name'], ['guest'])
-            self.assertForcesMigrationOff(guest)
+            self.assertForcesNothing(entries)
+            self.assertNotIn('oneTimeSSMigrationComplete', entries.get(seed.LOGIN, ({},))[0])
             self.assertFalse({'mcx_settings', 'mcx_flags'} & set(entries[ACCOUNT][0]))
             self.assertFalse(any(path.startswith('Library/Managed Preferences/com.apple.loginwindow') for path in entries))
 
