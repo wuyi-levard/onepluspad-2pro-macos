@@ -21,11 +21,8 @@ SUPPORT = PROJECT / 'tools/build-support'
 sys.path.insert(0, str(PROJECT / 'image'))
 import root_inputs
 BUNDLE = 'NativeAdrenoMetal.bundle'
-# The project's own components live in the project image, which the boot bundle carries together with the kernel collection and
-# the trust cache that names their code: a new bundle brings all three, and nothing of an earlier one is left in use. At boot each
-# of these directories of the image is shown read-only over the directory of the same path (System/... of the system, every other
-# of the Data volume). Such a view makes the whole directory read-only, so only directories that are the project's own or the
-# sealed system's are listed. The Data volume itself holds the user's data and settings only.
+# Directories of the project image shown read-only over the same path at boot (System/... over the system, others over the Data
+# volume); a view makes the whole directory read-only, so only the project's own or the sealed system's are listed.
 PROJECT_MOUNTS = (
     'Library/Application Support/onepluspad-2pro-macos',
     'Library/Firmware/Adreno830',
@@ -37,10 +34,8 @@ PROJECT_MOUNTS = (
     'System/Library/LaunchDaemons',
     'opt/erhai',
 )
-# Directories that the user and other software install into stay writable directories of the Data volume. A component staged for
-# one of them goes to the image's own tree instead, and text files that name its path are rewritten. The third field says whether
-# the old path stays as a symbolic link to the new one: programs a person runs by name or sees in the Finder, and the display
-# override WindowServer reads. The Data seed holds these links for the first boot; image/project-links.sh keeps them.
+# Shared Data directories stay writable: a component staged in one goes to the image's tree, and the paths text files name are
+# rewritten. The third field keeps a link at the old path, for programs run by name or seen in the Finder and the display override.
 RELOCATED = (
     ('usr/local/bin/', 'opt/erhai/bin/', True),
     ('usr/local/libexec/', 'opt/erhai/libexec/', False),

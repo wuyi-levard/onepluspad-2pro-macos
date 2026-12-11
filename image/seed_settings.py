@@ -29,8 +29,7 @@ SKIP_PANES = (
 # The static cryptex union does not use this service.
 OFFLINE_SERVICES = ('com.apple.security.cryptexd',)
 
-# System-domain jobs with no hardware or network behind them on this tablet. The same Data seed
-# becomes the installed system, so Spotlight indexing (mds.index, mds.scan) stays on.
+# System-domain jobs with no hardware or network behind them on this tablet; Spotlight stays on.
 DESKTOP_DISABLED = (
     'com.apple.watchdogd', 'com.apple.PerfPowerServices', 'com.apple.PerfPowerServicesExtended',
     'com.apple.AppSSODaemon', *OFFLINE_SERVICES,
@@ -39,21 +38,17 @@ DESKTOP_DISABLED = (
 )
 
 
-# Setup Assistant asks for the language first. Skipping it, the seed applies the recipe's language
-# (default Simplified Chinese) where the assistant leaves it: AppleLanguages and AppleLocale in the
-# system-wide domain, which the login window and accounts without their own value read, and in the
-# account's domain; the account's home comes from the matching localized user template.
+# With Setup Assistant skipped, the recipe's language goes where the assistant writes it: AppleLanguages and
+# AppleLocale in the system-wide domain (read by the login window) and in the account's.
 LANGUAGE = 'zh-Hans'
 LOCALES = {'zh-Hans': 'zh_CN', 'en': 'en_US'}
 # Localized user templates that still carry pre-ISO folder names.
 LEGACY_TEMPLATES = {'en': 'English', 'ja': 'Japanese', 'fr': 'French', 'de': 'German',
                     'es': 'Spanish', 'it': 'Italian', 'nl': 'Dutch'}
-# Input method modes enabled beside the ABC layout, which stays selected. The switching keys stay
-# the ones the localized template and the input method define.
+# Input method modes enabled beside the ABC layout, which stays selected.
 INPUT_MODES = {'zh-Hans': ('com.apple.inputmethod.SCIM', 'com.apple.inputmethod.SCIM.ITABC')}
-# The time zone Setup Assistant would set from the location, by the locale's region (recipe key time_zone overrides).
-# Unlocking Date & Time in System Settings needs Apple's credential manager, which this hardware lacks, so a wrong
-# default could not be changed there.
+# The time zone Setup Assistant would set from the location, by the locale's region (recipe key time_zone overrides):
+# unlocking Date & Time in System Settings needs Apple's credential manager, which this hardware lacks.
 TIME_ZONES = {'CN': 'Asia/Shanghai'}
 SYMLINK = 0o120755
 ABC = {'InputSourceKind': 'Keyboard Layout', 'KeyboardLayout ID': 252, 'KeyboardLayout Name': 'ABC'}
@@ -115,8 +110,7 @@ def files(settings, originals):
     if disabled != previous:
         yield DISABLED, disabled, 0o644, 0, 0
     if settings.get('auto_login'):
-        # launchd may already have registered a system job before reading disabled.plist.
-        # Apply the same policy once from a regular system-domain job.
+        # launchd may register a system job before it reads disabled.plist; this job applies the same policy.
         script = 'Library/Scripts/erhai-offline-services.sh'
         label = 'org.erhai.offline-services'
         yield script, (Path(__file__).parent / 'bringup/offline-services.sh').read_bytes(), 0o755, 0, 0
@@ -138,8 +132,7 @@ def files(settings, originals):
         yield updated('Library/Preferences/com.apple.keyboardtype.plist',
                       {'keyboardtype': dict(board['desktop']['keyboard_types'])})
         yield updated(SETUP, {'SkipSetupItems': SKIP_PANES})
-    # macOS updates need Apple's personalised boot, which this hardware cannot take: no automatic check,
-    # download or install of them. Security data files (XProtect, configuration data) stay on.
+    # macOS updates need Apple's personalised boot, which this hardware cannot take; security data files stay on.
     yield updated('Library/Preferences/com.apple.SoftwareUpdate.plist', {
         'AutomaticCheckEnabled': False, 'AutomaticDownload': False, 'AutomaticallyInstallMacOSUpdates': False,
         'ConfigDataInstall': True, 'CriticalUpdateInstall': True})
@@ -163,17 +156,14 @@ def files(settings, originals):
     verifier = hashlib.pbkdf2_hmac('sha512', password, salt, rounds, 128)
     shadow = plistlib.dumps({'SALTED-SHA512-PBKDF2': dict(entropy=verifier, iterations=rounds, salt=salt)},
                             fmt=plistlib.FMT_BINARY)
-    # No Secure Enclave here: when opendirectoryd finds a SecureToken-eligible user it tries to create the
-    # first SEP credential while changing the password, cannot reach AppleKeyStore and fails the change
-    # (eDSOperationFailed). The DisabledTags entry makes the account ineligible; the shadow hash stays the
-    # only verifier, as on a Mac without FileVault users.
+    # Without a Secure Enclave, a password change of a SecureToken-eligible user fails creating the SEP credential
+    # (eDSOperationFailed); DisabledTags makes the account ineligible, as on a Mac without FileVault users.
     record = dict(name=[name], realname=[name], uid=[str(uid)], gid=['20'], home=['/' + home],
                   shell=['/bin/zsh'], generateduid=[str(uuid.uuid4()).upper()], passwd=['********'],
                   authentication_authority=[';ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2>', ';DisabledTags;SecureToken'],
                   ShadowHashData=[shadow])
     yield updated(f'{USERS}/{name}.plist', record, 0o600)
-    # The only account is an administrator, as the first account Setup Assistant creates on a Mac;
-    # without it nobody can approve installs or locked System Settings panes.
+    # The only account is an administrator, as the first account Setup Assistant creates on a Mac.
     for group in (STAFF, ADMIN):
         if group in originals:
             members = plistlib.loads(originals[group])
@@ -204,10 +194,8 @@ def files(settings, originals):
         encoded = bytes(b ^ key[i % len(key)] for i, b in enumerate(padded))
         yield 'private/etc/kcpassword', encoded, 0o600, 0, 0
     if settings.get('accessibility_keyboard'):
-        # virtualKeyboardOnOff only makes universalaccessd start Assistive Control; the panel it shows comes from
-        # AssistiveControlType, which the System Settings switch writes as 2 (the keyboard). The login window reads
-        # the same keys from loginwindow's accessibilitySettings (Lock Screen > Accessibility Options), so the
-        # keyboard is there after a logout too.
+        # AssistiveControlType 2 is the keyboard, as the System Settings switch writes it; the login window reads the
+        # same keys from loginwindow's accessibilitySettings.
         keyboard = {'virtualKeyboardOnOff': True, 'AssistiveControlType': 2}
         login['accessibilitySettings'] = keyboard
         yield updated(home + '/Library/Preferences/com.apple.universalaccess.plist',

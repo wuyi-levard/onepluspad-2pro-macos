@@ -1,8 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-# A floor for the clock when it starts below it: the build time from the seed, or the last time this system knew
-# (erhai-persist touches the clock file while it runs and at shutdown), whichever is later. Both stay: a boot without
-# a network and without an RTC offset falls back to them every time. The kernel keeps a time set in the RTC.
+# A boot without a network or an RTC offset starts the clock no earlier than the build time or the last time this system
+# knew (erhai-persist's clock file), whichever is later.
 floor=0
 if [ -f /private/var/db/erhai-build-utc ] && read -r utc < /private/var/db/erhai-build-utc; then
     floor=$(/bin/date -j -u -f %m%d%H%M%Y.%S "$utc" +%s 2>/dev/null || echo 0)
