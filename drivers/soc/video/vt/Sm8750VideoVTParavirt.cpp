@@ -136,6 +136,8 @@ public:
 };
 OSDefineMetaClassAndStructors(AppleVideoToolboxParavirtualizationUserClient, IOUserClient)
 
+// No entitlement at open, as in Apple's own driver: the sandbox's iokit-open rule for this class decides,
+// and each IOSurface is reached only with this task's own rights (Sm8750VideoVTCallerSurface.h).
 bool AppleVideoToolboxParavirtualizationUserClient::initWithTask(task_t task, void *token, UInt32 type, OSDictionary *properties) {
     if (type != 0 || !super::initWithTask(task, token, type, properties)) return false;
     owner = task;

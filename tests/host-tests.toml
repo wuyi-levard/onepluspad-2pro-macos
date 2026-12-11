@@ -1381,6 +1381,8 @@ paths = [
   "pins/vendor-firmware.lock.toml",
 ]
 run = '''
+# The VT hosts reach a client's IOSurface only through IOSurfaceRoot::lookupSurface with the client's task.
+! grep -nE 'newUserClient|callExternalMethod|IOSurfaceRoot.*0x|vt-borrow' drivers/soc/video/vt/*.cpp drivers/soc/video/vt/*.h || exit 1
 python3 drivers/soc/video/video-pin.py boards/erhai/board.toml pins/vendor-firmware.lock.toml "$OUT/ErhaiVideoBoard.h"
 mkdir -p "$OUT/host/CommonCrypto"
 cat > "$OUT/host/CommonCrypto/CommonDigest.h" << 'EOF'
@@ -1409,7 +1411,15 @@ static inline unsigned char *CC_SHA256(const void *data, CC_LONG len, unsigned c
   return md;
 }
 EOF
-for t in direct_host vt_contract_host vt_surface_host vt_sync_host geometry_host session_host hevc_host hevc_random_access_host stream_host video_host vt_host; do
+mkdir -p "$OUT/enc_stubs/IOKit" "$OUT/enc_stubs/kern"
+for h in IOKit/IOService.h IOKit/IOMemoryDescriptor.h; do
+  echo '#include "EncHostFixture.h"' > "$OUT/enc_stubs/$h"
+done
+c++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+  -I"$OUT/enc_stubs" -Idrivers/soc/video/tests -I"$OUT/host" -I"$OUT" -Idrivers/soc/video -Idrivers/soc/video/vt \
+  drivers/soc/video/tests/vt_surface_host.cpp -o "$OUT/vt_surface_host"
+"$OUT/vt_surface_host"
+for t in direct_host vt_contract_host vt_sync_host geometry_host session_host hevc_host hevc_random_access_host stream_host video_host vt_host; do
   extra=""
   case "$t" in
     session_host|stream_host) extra="-lcrypto" ;;
