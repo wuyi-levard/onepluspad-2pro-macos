@@ -21,26 +21,4 @@ static inline int32_t piano_audio_input_q15(int percent)
     return percent < 0 || percent > 100 ? -1 : percent == 0 ? 0 : gain[percent];
 }
 
-typedef struct {
-    uint64_t frames, nonzero, squares, clipped;
-    int64_t sum;
-    uint32_t peak;
-} AudioCapturePcm;
-static inline void audio_capture_sample(AudioCapturePcm *s, int16_t v)
-{
-    const int32_t a = v < 0 ? -(int32_t)v : v;
-    ++s->frames;
-    s->nonzero += v != 0;
-    s->sum += v;
-    s->squares += (uint64_t)((int64_t)v * v);
-    s->clipped += v == -32768 || v == 32767;
-    if ((uint32_t)a > s->peak) s->peak = (uint32_t)a;
-}
-
-typedef struct {
-    uint64_t requested, delivered, startup, missing, muted, unavailable;
-    uint64_t first_delivery; /* HAL frame coordinate + 1, zero means absent */
-    AudioCapturePcm pcm;    /* after digital level/mute, before HAL/codec */
-    uint64_t mute_nonzero;
-} AudioCaptureHal;
 #endif

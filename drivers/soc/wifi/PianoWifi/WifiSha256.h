@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // SHA-256 (FIPS 180-4) for one job: telling whether the image level 4 put in the DMA window, read back the way the chip reads it,
-// is the stock file Ubuntu runs (WifiHw.h kAmssStockSha256 / kAmssStockSblSha256). The compression follows PianoAudio's
-// AudioSha256.c of this repository (UPSTREAM); ours adds a whole-block path so that 7 MB are hashed without a byte loop. Portable,
+// is the stock file Ubuntu runs (WifiHw.h kAmssStockSha256 / kAmssStockSblSha256). The compression follows UniXNU-xiaomipad8pro's
+// AudioSha256.c (UPSTREAM); ours adds a whole-block path so that 7 MB are hashed without a byte loop. Portable,
 // no allocation, no kernel import (host tests: tests/bringup_host.cpp, against the standard test vectors).
 #pragma once
 #include <stdint.h>

@@ -190,7 +190,7 @@ no code, comment or table copied), the same Ubuntu kernel and commit:
     which WifiBringup.h step 307 now does.
   xiaomipad-8pro-mainline firmware/piano-wlan.json: the stock amss.bin's size and SHA-256 (WifiHw.h kAmssStockSha256); the
     boot loader part's SHA-256 (kAmssStockSblSha256) was computed from that same pinned file, which this repository never holds.
-This repository: package/PianoAudio/AudioSha256.c (sha256 d3a1a322ee462493b0eeaf4cb312f534a4ea80f926e65138561da7994f686cee,
+UniXNU-xiaomipad8pro 3365412e: package/PianoAudio/AudioSha256.c (sha256 d3a1a322ee462493b0eeaf4cb312f534a4ea80f926e65138561da7994f686cee,
   BSD-2-Clause-Patent) ->
   WifiSha256.h: the FIPS 180-4 compression and padding re-expressed in this namespace as a header, with a whole-block update path
   added; PianoAudio is not modified.

@@ -1,14 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
-/* The PCM transport under PianoAudio's macOS devices (PianoAudioDevice.cpp), in place of a virtio-snd transport: each device's
- * engine thread hands it one period at a time, interleaved S16 at 48 kHz (the speaker's stereo out, the microphone's mono in).
- *   null  (AudioPcm.c): takes every output period and gives no input, so the devices run on their own clock into silence (the HAL
- *         still has a default output; nothing reaches any hardware): piano-audio=3..7
- *   dsp   (AudioDsp.cpp, piano-audio=8..10): play() puts the Speaker's periods into AudioLive.h's ring, which the live thread takes
- *         through the safety chain into the DSP's buffers once the speaker plan runs (it starts the plan at the first sound and
- *         takes it down after the device stopped or went silent); capture() gives the Mic's periods from the capture ring (level
- *         10); until the live paths run, or when they are off, it behaves as the null transport
- * running() is called with the engine thread stopped; play() and capture() from that thread only; control() from the HAL's
- * property writes on the Speaker device. */
+/* The PCM transport under the macOS devices (PianoAudioDevice.cpp): one period at a time, interleaved S16 at 48 kHz.
+ * running() is called with the engine thread stopped; play() and capture() from that thread only. */
 #ifndef PIANO_AUDIO_PCM_H
 #define PIANO_AUDIO_PCM_H
 #include <stdint.h>
@@ -42,21 +34,9 @@ typedef struct PianoPcmTransport {
     void (*bind_output)(void *context, const PianoOutputSink *sink);
 } PianoPcmTransport;
 
-typedef struct {
-    uint64_t played, captured;
-    uint32_t output_starts, input_starts;
-    int output, input;
-} PianoPcmNullStats;
-const PianoPcmTransport *piano_pcm_null(void);
-void piano_pcm_null_stats(PianoPcmNullStats *out);
-/* AudioDsp.cpp: the DSP transport (levels 8-10); null until piano_audio_live_prepare() made its shared state. */
+/* ErhaiAudio.cpp: the DSP transport. */
 const PianoPcmTransport *piano_pcm_dsp(void);
-
-/* PianoAudioDevice.cpp: links its classes under IOAudio2Family's (IOAudio2Device, IOAudio2DeviceUserClient) and publishes the
- * "Speaker" and "Mic" devices on the transport. The devices published (bit 0 Speaker, bit 1 Mic), or -1 (the family's classes not
- * found, or neither device published). Once. */
-int piano_audio_devices_attach(const PianoPcmTransport *transport);
-/* How far it got: 0 not tried, 1 transport set, 2 family loaded, 3 classes linked, 4 published; negative: failed there. */
+/* 0 not tried, 1 transport set, 2 family loaded, 3 classes linked, 4 published; negative: failed there. */
 int piano_audio_devices_stage(void);
 
 #ifdef __cplusplus

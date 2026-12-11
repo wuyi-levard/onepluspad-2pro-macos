@@ -257,17 +257,6 @@ void ar_speaker_defaults(ArSpeakerPlan *p)
     p->stream_id = 0x1001;
 }
 
-/* ------------------------------------------------------------------------------------------- level 4: the PRM clocks alone */
-static const ArStep kClock[] = {
-    {CMD("tdm bit clock 6.144 MHz", clock_on, AR_OP_PRM_REQUEST, ArPrmDone), UNDO(clock_off, AR_OP_PRM_RELEASE, ArPrmDone), 1},
-};
-
-const ArStep *ar_clock_steps(unsigned *count)
-{
-    *count = sizeof kClock / sizeof kClock[0];
-    return kClock;
-}
-
 static uint32_t macro_on(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) {return ar_prm_vote(o, c, s->prm_port, t, AR_HW_MACRO, 1);}
 static uint32_t macro_off(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) {return ar_prm_vote(o, c, s->prm_port, t, AR_HW_MACRO, 0);}
 static uint32_t dcodec_on(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) {return ar_prm_vote(o, c, s->prm_port, t, AR_HW_DCODEC, 1);}
@@ -279,24 +268,6 @@ static uint32_t va_mclk_off(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) 
     {CMD("LPASS macro vote", macro_on, AR_OP_PRM_REQUEST, ArPrmDone), UNDO(macro_off, AR_OP_PRM_RELEASE, ArPrmDone), 1}, \
     {CMD("LPASS digital codec vote", dcodec_on, AR_OP_PRM_REQUEST, ArPrmDone), UNDO(dcodec_off, AR_OP_PRM_RELEASE, ArPrmDone), 1}, \
     {CMD("VA macro mclk 19.2 MHz (TX core mclk)", va_mclk_on, AR_OP_PRM_REQUEST, ArPrmDone), UNDO(va_mclk_off, AR_OP_PRM_RELEASE, ArPrmDone), 1}
-static const ArStep kVa[] = {VA_STEPS};
-
-const ArStep *ar_va_steps(unsigned *count)
-{
-    *count = sizeof kVa / sizeof kVa[0];
-    return kVa;
-}
-
-int ar_hold_valid(int mask) {return mask == 0 || mask == (int)AR_HOLD_VOTES || mask == (int)(AR_HOLD_VOTES | AR_HOLD_MCLK);}
-/* the number of ar_va_steps' leading steps a valid nonzero mask holds */
-static unsigned held_steps(unsigned mask) {return mask == AR_HOLD_VOTES ? 2u : mask == (AR_HOLD_VOTES | AR_HOLD_MCLK) ? 3u : 0u;}
-
-const ArStep *ar_va_hold_steps(unsigned mask, unsigned *count)
-{
-    *count = held_steps(mask);
-    return *count ? kVa : 0;
-}
-
 /* ------------------------------------------------------------------------------------------------- the microphone plan */
 static const ArMicPlan *mic(const ArSeq *s) {return (const ArMicPlan *)s->context;}
 static uint32_t open_mic(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) {return ar_open_mic_device(o, c, s->port, t);}
@@ -321,7 +292,6 @@ static uint32_t stop_mic(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) {re
 static uint32_t start_cap(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) {return ar_graph_command(o, c, s->port, t, AR_OP_GRAPH_START, AR_SG_CAPTURE);}
 static uint32_t stop_cap(const ArSeq *s, uint8_t *o, uint32_t c, uint32_t t) {return ar_graph_command(o, c, s->port, t, AR_OP_GRAPH_STOP, AR_SG_CAPTURE);}
 
-#define MIC_PREPARED 12u
 #define MIC_DEVICE_STEPS \
     {CMD("open mic device graph", open_mic, AR_OP_GRAPH_OPEN, ArBasicResult), UNDO(close_mic, AR_OP_GRAPH_CLOSE, ArBasicResult), 0}, \
     {CMD("mic device RXTX TX3 codec DMA", mic_dev, AR_OP_SET_CFG, ArBasicResult), NOUNDO, 0}, \
@@ -359,45 +329,6 @@ const ArStep *ar_capture_graph_steps(unsigned *count)
     static const ArStep graph[] = {MIC_DEVICE_STEPS, MIC_START_STEPS};
     *count = sizeof graph / sizeof graph[0];
     return graph;
-}
-
-static int va_on(const ArSeq *s) {const ArMicPlan *p = mic(s); return p->va_on ? p->va_on(p->owner) : 0;}
-static int va_off(const ArSeq *s) {const ArMicPlan *p = mic(s); return p->va_off ? p->va_off(p->owner) : 0;}
-static const ArStep kMicLive[] = {
-    VA_STEPS,
-    MIC_DEVICE_STEPS,
-    {"VA macro DMIC route into DEC0/DEC1", 0, 0, 0, va_on, 0, 0, 0, va_off, 0},
-    MIC_START_STEPS,
-};
-
-const ArStep *ar_mic_live_steps(unsigned *count)
-{
-    *count = sizeof kMicLive / sizeof kMicLive[0];
-    return kMicLive;
-}
-
-/* kMicLive starts with VA_STEPS: a held prefix is skipped, the rest (and its undo) unchanged */
-_Static_assert(sizeof kVa / sizeof kVa[0] == 3, "VA_STEPS: the two votes, then the mclk");
-const ArStep *ar_mic_live_steps_held(unsigned mask, unsigned *count)
-{
-    if (!ar_hold_valid((int)mask)) {*count = 0; return 0;}
-    const unsigned skip = held_steps(mask);
-    *count = sizeof kMicLive / sizeof kMicLive[0] - skip;
-    return kMicLive + skip;
-}
-
-static const ArStep kMic[] = {
-    VA_STEPS,
-    MIC_DEVICE_STEPS,
-    MIC_START_STEPS,
-};
-_Static_assert(MIC_PREPARED < sizeof kMic / sizeof kMic[0], "the mic plan's prepared prefix");
-
-const ArStep *ar_mic_steps(unsigned *count, unsigned *prepared)
-{
-    *count = sizeof kMic / sizeof kMic[0];
-    if (prepared) *prepared = MIC_PREPARED;
-    return kMic;
 }
 
 void ar_mic_defaults(ArMicPlan *p)

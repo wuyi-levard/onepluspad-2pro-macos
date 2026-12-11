@@ -93,23 +93,9 @@ const ArStep *ar_speaker_steps(unsigned *count);
 const ArStep *ar_speaker_steps_held(int clock_already_on, int keep_clock_on, unsigned *count);
 void ar_speaker_defaults(ArSpeakerPlan *p);
 
-/* ---- level 4: the LPASS clocks are the DSP's resources (PRM), requested and released through the sequencer (no context needed):
- *   the TDM bit clock alone: SEC_TDM_IBIT 0x202 at 6.144 MHz, attribute 1; released by its undo
- *   the VA macro's: the LPASS macro vote (hardware core 1), the digital codec vote (2), its mclk (TX core mclk 0x30c, 19.2 MHz,
- *   attribute 1), in the order Ubuntu's VA macro enables them; released in reverse */
-const ArStep *ar_clock_steps(unsigned *count);
-const ArStep *ar_va_steps(unsigned *count);
-/* duplex-hold1 (2026-11-21, private DUPLEX-VOTES.txt): the VA clocks held for both live paths by a plan of their own. mask: the
- * shared prefix that plan holds, AR_HOLD_VOTES (the two votes) or AR_HOLD_VOTES | AR_HOLD_MCLK (the votes and the mclk), in
- * ar_va_steps' order; null and 0 steps for any other mask. */
-#define AR_HOLD_VOTES 1u
-#define AR_HOLD_MCLK 2u
-int ar_hold_valid(int mask);   /* 1 for 0, AR_HOLD_VOTES or AR_HOLD_VOTES | AR_HOLD_MCLK */
-const ArStep *ar_va_hold_steps(unsigned mask, unsigned *count);
-
-/* ---- the microphone plan: the VA clocks (as ar_va_steps), the mic device graph (VA TX0 codec DMA, logger) and the capture stream
- * (logger, MFC, converter, encoder, RD_SH) opened and configured, the capture buffer mapped, both prepared, both started; undone in
- * reverse. Level 6 runs it up to `prepared` steps (open and prepare, no start); level 10 runs it all. */
+/* ---- the capture plans: the VA clocks (the LPASS macro and digital codec votes, then the mclk, in the order Ubuntu's VA macro
+ * enables them) and the RX core mclk; then the mic device graph and the capture stream opened, configured, mapped, prepared and
+ * started. Each undone in reverse. */
 typedef struct {
     ArFormat device;         /* VA TX0: 48000, 16, 2 (Ubuntu's topology) */
     ArFormat stream;         /* what the kernel reads: 48000, 16, 2 */
@@ -117,20 +103,7 @@ typedef struct {
     uint64_t buffer_phys;    /* the capture buffer: below 4 GiB, 4 KiB aligned */
     uint32_t buffer_bytes;
     uint32_t stream_id;      /* 0x1001 */
-    /* Level 10 (ar_mic_live_steps): the VA macro's DMIC path (the decimators, the DMIC clocks, the LPI DMIC pins) set up while the
-     * PRM votes and the mclk hold, after both graphs are prepared and before they start; undone after they stopped. 0 or an
-     * error; null: nothing to do. */
-    void *owner;
-    int (*va_on)(void *owner);
-    int (*va_off)(void *owner);
 } ArMicPlan;
-const ArStep *ar_mic_steps(unsigned *count, unsigned *prepared);
-/* Level 10's capture plan: ar_mic_steps' fourteen commands with the VA macro's DMIC path (va_on / va_off, a local step) between
- * "prepare capture" and "start mic device". */
-const ArStep *ar_mic_live_steps(unsigned *count);
-/* The same plan without the prefix a duplex-hold plan holds (ar_va_hold_steps' mask): the mclk alone first (AR_HOLD_VOTES), or
- * no PRM step at all (AR_HOLD_VOTES | AR_HOLD_MCLK); mask 0 is ar_mic_live_steps. Null and 0 steps for an invalid mask. */
-const ArStep *ar_mic_live_steps_held(unsigned mask, unsigned *count);
 void ar_mic_defaults(ArMicPlan *p);
 /* The host runs SoundWire/codec setup between the clock and graph sequences. */
 const ArStep *ar_capture_clock_steps(unsigned *count);
