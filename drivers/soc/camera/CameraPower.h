@@ -397,7 +397,6 @@ class Session {
     if (!ops.pmic(i, now)) r_.rails[i].off = now;
     if (now.read && now.enabled()) ++r_.offWarnings;   // another voter keeps it on
   }
-  unsigned railFirst() const { return rear_ ? kRailRearVddd : kRailFrontVddio; }
 
   // ------------------------------------------------------------------------------------------------------------- MCLK
   // The MCLK PLL (Rivian ELU): configured only when it is not running (CONFIG_CTL words, L 0x32, standby, RESET_N | BYPASSNL), then

@@ -558,7 +558,6 @@ class Stream {
     if (pa >= kSmmu && pa < kSmmu + kSmmuBytes) return smmuWritable(plan_, uint32_t(pa - kSmmu));
     return false;
   }
-  const RoutePlan &routePlan() const { return plan_; }
 
  private:
   // --------------------------------------------------------------------------------------------------------- stores

@@ -99,18 +99,3 @@ template<class Give> static uint64_t volatileUnmap(VolatileDisk &d, uint64_t off
   }
   return freed;
 }
-
-// Frees every leaf and page (not the directory). Free: void free(void *block) for one 4096-byte block.
-template<class Free> static void volatileDiskRelease(VolatileDisk &d, Free &release)
-{
-  if (!d.dir) return;
-  for (uint64_t e = 0; e < VolatileDisk::entries(d.bytes); ++e) {
-    uint8_t **leaf = d.dir[e];
-    if (!leaf) continue;
-    for (uint64_t k = 0; k < VolatileDisk::kLeafPages; ++k) if (leaf[k]) release(leaf[k]);
-    release(reinterpret_cast<uint8_t *>(leaf));
-    d.dir[e] = nullptr;
-  }
-  d.resident = 0;
-  d.leaves = 0;
-}

@@ -105,10 +105,6 @@ static inline int sm8750_spmi_valid(const Sm8750SpmiLock *l)
 {
     return l && l->words && l->tag && l->ops && l->ops->mask && l->ops->unmask && l->ops->self && l->ops->spin;
 }
-static inline uint32_t sm8750_spmi_owner(const Sm8750SpmiLock *l)
-{
-    return l && l->words ? __atomic_load_n(&l->words->owner, __ATOMIC_ACQUIRE) : 0;
-}
 static inline uint64_t sm8750_spmi_now(const Sm8750SpmiLock *l) { return l->ops->now_us ? l->ops->now_us(l->ops->context) : 0; }
 
 // Takes the lock for one transaction (or a short sequence of them) of the calling thread. Never fails for a valid lock: past the

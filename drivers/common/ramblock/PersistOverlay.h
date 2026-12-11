@@ -375,7 +375,6 @@ struct Overlay {
     if (!ops.write (pageBlock (pages, index), count, data)) return false;
     return publishRange (ops, index, count);
   }
-  template <class Ops> bool writePage (Ops &ops, uint64_t index, const void *page) { return writeRun (ops, index, 1, page); }
 
   // data-store-flatten: makes this seed's store self-contained. Every page the seed holds (seed.find(i) non-null: its nonzero pages)
   // whose bit is clear is written into the window with its bit, in runs of up to stagePages through writeRun (pages, then the bitmap

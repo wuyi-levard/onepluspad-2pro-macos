@@ -729,7 +729,6 @@ class Torch {
   unsigned maxMa() const { return maxMa_; }
   Reason lastReason() const { return lastReason_; }
   uint64_t deadlineMs() const { return deadlineMs_; }
-  uint64_t coolUntilMs() const { return coolUntilMs_; }
   const GuardConfig &config() const { return cfg_; }
   Controller &controller() { return ctl_; }
 
