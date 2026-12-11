@@ -106,7 +106,7 @@ python3 tools/install --serial DEVICE_SERIAL --bundle /path/to/build/bundle-maco
 
 ## 升级
 
-已装好的系统换成新版本，用 `tools/install update`。**它只更新启动组件（ESP 及必要时重挂的 `boot_a`）：不擦 Android，不写 `macos` 分区上的系统盘，不改分区表**，你的文件和设置都留着。系统盘本身（Apple 的系统、cryptex 位置或布局脚本）变了的版本不能这样升级，安装器会拒绝。从 `macos_root`、`macos_data` 两个分区的旧版（`0.7.x` 及更早）过来也一样。这两种情况可以[只重装 macOS](#只重装-macos)，保留 Android 和 Linux；也可以按[安装](#安装)全新安装。
+已装好的系统换成新版本，用 `tools/install update`。**它只更新启动组件（ESP 及必要时重挂的 `boot_a`）：不擦 Android，不写 `macos` 分区上的系统盘，不改分区表**，你的文件和设置都留着。系统盘本身（Apple 的系统、cryptex 位置或布局脚本）变了的版本不能这样升级，安装器会拒绝。这时可以[只重装 macOS](#只重装-macos)，保留 Android 和 Linux；也可以按[安装](#安装)全新安装。
 
 | 内容 | 升级时 |
 | --- | --- |
@@ -150,14 +150,13 @@ python3 tools/install --serial DEVICE_SERIAL --bundle /path/to/new-bundle \
 
 | 内容 | 只重装 macOS 时 |
 | --- | --- |
-| 原厂分区、`userdata`、`linux_rootfs`、`linux_data`、`macos_esp`、`macos_nvram` 的分区表项 | 位置、类型、名字、唯一 GUID 和属性都不变 |
+| 分区表（原厂分区、`userdata`、`linux_*`、`macos_esp`、`macos_nvram`、`macos`） | 不改：位置、类型、名字、唯一 GUID 和属性都不变 |
 | Android 和 Linux 的数据（`userdata`、`metadata`、`linux_*`） | 不擦，保留；结束时不提示重刷 Linux |
-| `macos_root` 和 `macos_data` | 换成一个覆盖两者的 `macos` 分区；平板上已经是 `macos` 分区时分区表不改 |
 | macOS 的系统盘、ESP、NVRAM | 和全新安装一样重写：系统盘先写存储、最后写头块；ESP 换成新安装包的内容；NVRAM 清零。**macOS 上的文件和设置都会清空**，请先自己备份 |
 | 本机身份（序列号、MLB、ECID、Wi‑Fi 和蓝牙地址）和菜单配置 `EFI/UniXNU/unixnu.toml` | 和升级一样保留：预览和执行时都先从 ESP 读出，重写 ESP 后写回。每次安装都会写身份文件，所以 ESP 上没有可读的身份文件时拒绝执行，什么都不写：这通常是上一次只重装 macOS 在写回身份之前停下了，用那次的安装包和 `--work` 运行 `resume` 做完 |
 | `boot_a` | 已带新安装包的 Stage 0 和板级 UEFI 时不动；否则和升级一样重挂：先停泊 RAM 安装环境，临时启动核验后再写入，并整分区读回核对 |
 
-写盘之前照常把分区表和启动分区备份到 `--work/backup/`，原厂 Android 启动分区的来源与[安装](#安装)相同：含 Linux 时取自 `erhai-switch` 存档；没有 Linux 的布局（`android-macos`、`macos`）没有这份存档，要用 `--android-backup` 指定这台平板原厂的三个启动分区。`--layout` 里有没有 Android 要和 `boot_a` 一致，安装不增删 Android，不一致时拒绝执行。安装器只在平板已装 macOS、并且按安装包算出的 `macos` 之前各分区与平板上的完全一致时执行。当初安装用过 `--android-gib` 或 `--linux-gib` 的，传同样的值，并用同样的参数构建安装包；对不上时，安装器指出哪个分区会动，拒绝执行，什么都不写。中途停下时，用同一个安装包和同一个 `--work` 运行 `resume`，执行时同样用 `--execute`。
+写盘之前照常把分区表和启动分区备份到 `--work/backup/`，原厂 Android 启动分区的来源与[安装](#安装)相同：含 Linux 时取自 `erhai-switch` 存档；没有 Linux 的布局（`android-macos`、`macos`）没有这份存档，要用 `--android-backup` 指定这台平板原厂的三个启动分区。`--layout` 里有没有 Android 要和 `boot_a` 一致，安装不增删 Android，不一致时拒绝执行。安装器只在平板已装 macOS、并且按安装包算出的各分区与平板上的完全一致时执行。当初安装用过 `--android-gib` 或 `--linux-gib` 的，传同样的值，并用同样的参数构建安装包；对不上时，安装器指出哪个分区会动，拒绝执行，什么都不写。中途停下时，用同一个安装包和同一个 `--work` 运行 `resume`，执行时同样用 `--execute`。
 
 ## 恢复
 

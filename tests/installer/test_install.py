@@ -43,7 +43,6 @@ from layout import (  # noqa: E402
     Table,
     commands,
     disk_capacity_mib,
-    earlier_macos,
     keep_partitions,
     macos_bytes,
     parse,
@@ -92,31 +91,26 @@ def original_table():
     return Table(CFG['disk_sectors'], CFG['last_usable_lba'], GUID, parts)
 
 
-def tablet_with_earlier_macos():
-    """A three-system tablet installed by an earlier version: the macOS NVRAM, then the system volume (macos_root) and Data
-    (macos_data) where this version has its one macos partition."""
+def installed_table():
+    """A three-system tablet as this version installs it with the default allocation."""
     table = plan(original_table(), 'android-linux-macos', 0)
+    return replace(table, parts=[replace(p, guid=p.guid or GUID) for p in table.parts])
+
+
+def earlier_layout_table():
+    """The layout before the system disk: a system volume (macos_root) and Data (macos_data) where macos is now."""
+    table = installed_table()
     macos = table.part(MACOS_NAME)
-    split = macos.first + 48 * GIB // 4096
-    parts = [replace(p, guid=p.guid or GUID) for p in table.parts[:-1]]
-    parts += [Partition(macos.number, macos.first, split - 1, 'macos_root', TYPES[MACOS_NAME], GUID),
-              Partition(macos.number + 1, split, macos.last, 'macos_data', TYPES[MACOS_NAME], GUID)]
-    return replace(table, parts=parts)
+    split = macos.first + 48 * GIB // SECTOR
+    return replace(table, parts=table.parts[:-1] + [
+        Partition(macos.number, macos.first, split - 1, 'macos_root', TYPES[MACOS_NAME], GUID),
+        Partition(macos.number + 1, split, macos.last, 'macos_data', TYPES[MACOS_NAME], GUID)])
 
 
 def distinct(table):
     """TABLE with a unique GUID and attributes of its own for every partition, so that keeping them is observable."""
     return replace(table, parts=[replace(p, guid=f'{p.number:08X}-0000-4000-8000-000000000000', flags=f'{p.number:016X}')
                                  for p in table.parts])
-
-
-def old_table():
-    """An install of the earlier layout: a separate system volume and Data overlay."""
-    table = original_table()
-    parts = table.parts[:17] + [Partition(18, 97990656, 98252799, 'macos_esp', TYPES['macos_esp'], GUID),
-                                Partition(19, 98252800, 110835711, 'macos_root', TYPES[MACOS_NAME], GUID),
-                                Partition(20, 110835712, 124196858, 'macos_data', TYPES[MACOS_NAME], GUID)]
-    return replace(table, parts=parts)
 
 
 def stock_table():
@@ -706,17 +700,18 @@ class Acceptance(unittest.TestCase):
         linux_only = replace(table, parts=table.parts[:16] + [replace(table.part('linux_data'), last=table.last)])
         self.assertEqual(validate(linux_only), 'linux')
 
-    def test_the_older_layout_installs_anew_into_one_macos_partition(self):
-        old = old_table()
-        self.assertEqual(validate(old), 'linux-macos')
-        self.assertTrue(earlier_macos(old) and earlier_macos(tablet_with_earlier_macos()))
+    def test_every_layout_installs_into_one_macos_partition(self):
+        installed = installed_table()
+        self.assertEqual(validate(installed), 'linux-macos')
+        with self.assertRaisesRegex(ValueError, 'Unrecognized partition layout'):
+            validate(earlier_layout_table())
         for layout in LAYOUTS:
-            planned = plan(old, layout, 50 * GIB)
+            planned = plan(installed, layout, 50 * GIB)
             names = [p.name for p in planned.parts[14:]]
             self.assertEqual(names[-3:], ['macos_esp', 'macos_nvram', MACOS_NAME])
-            self.assertNotIn('macos_root', names)
+            self.assertEqual(names.count(MACOS_NAME), 1)
             self.assertEqual(planned.part(MACOS_NAME).kind, TYPES[MACOS_NAME])
-            self.assertEqual(planned.part(MACOS_NAME).last, old.last)
+            self.assertEqual(planned.part(MACOS_NAME).last, installed.last)
             self.assertEqual(planned.part('macos_nvram').size, 8 * 1024 * 1024)
             validate(planned)
         planned = plan(original_table(), 'macos', 50 * GIB)
@@ -733,48 +728,46 @@ class Acceptance(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Unexpected macOS size'):
                 validate(planned)
 
-    def test_a_tablet_of_the_earlier_layout_is_read_and_installed_anew(self):
-        earlier = tablet_with_earlier_macos()
-        self.assertEqual(validate(earlier), 'linux-macos')
-        self.assertFalse(earlier_macos(plan(earlier, 'android-linux-macos', 0)))
-        # Connecting and inspecting read it, and say that this version installs anew.
+    def test_a_tablet_of_the_earlier_layout_is_refused_and_an_installed_one_installed_anew(self):
+        earlier = earlier_layout_table()
+        installed = installed_table()
+        self.assertEqual(validate(plan(installed, 'android-linux-macos', 0)), 'linux-macos')
+        # Connecting refuses the earlier layout, so inspect, update and install all stop before any write.
         app = self.app(action='inspect', table=earlier)
-        self.run_app(app)
-        self.assertEqual(app.existing, 'linux-macos')
-        self.assertIn('installs anew', self.log.getvalue())
-        self.assertFalse(self.writes(app))
-        # An update refuses it before writing anything.
-        app = self.app(action='update', apply=True, table=earlier)
-        with self.assertRaisesRegex(ValueError, 'macos_root.*installs anew'):
+        with self.assertRaisesRegex(ValueError, 'Unrecognized partition layout'):
             self.run_app(app)
         self.assertFalse(self.writes(app))
-        # An installation replaces it: one macos partition over the two, the store flashed there, header last.
-        app = self.app(apply=True, layout='android-linux-macos', table=earlier)
-        app.args.work = app.work = self.root / 'earlier-install'
+        app = self.app(action='update', apply=True, table=earlier)
+        with self.assertRaisesRegex(ValueError, 'Unrecognized partition layout'):
+            self.run_app(app)
+        self.assertFalse(self.writes(app))
+        app = self.keep_app('earlier', earlier, self.hooked_android_boot)
+        with self.assertRaisesRegex(ValueError, 'Unrecognized partition layout'):
+            self.run_app(app)
+        self.assertFalse(self.writes(app))
+        # An installation over an installed tablet lays out everything after userdata anew, header last.
+        app = self.app(apply=True, layout='android-linux-macos', table=installed)
+        app.args.work = app.work = self.root / 'installed-install'
         self.run_app(app)
         names = [p.name for p in app.channel.table.parts]
         self.assertEqual(names[-3:], ['macos_esp', 'macos_nvram', MACOS_NAME])
-        self.assertNotIn('macos_root', names)
-        self.assertEqual(app.channel.table.part(MACOS_NAME).last, earlier.parts[-1].last)
+        self.assertEqual(names.count(MACOS_NAME), 1)
+        self.assertEqual(app.channel.table.part(MACOS_NAME).last, installed.parts[-1].last)
         self.assertEqual([c[-2] for c in app.fb.commands if 'flash' in c],
                          ['boot_a', 'macos_esp', 'macos_nvram', MACOS_NAME, MACOS_NAME, 'boot_a'])
 
-    def test_keeping_android_and_linux_changes_only_the_macos_partitions(self):
+    def test_keeping_android_and_linux_keeps_the_table(self):
         layout = 'android-linux-macos'
-        earlier = distinct(tablet_with_earlier_macos())
-        kept = keep_partitions(earlier, plan(earlier, layout, 0))
-        # Partitions 1-19 bit for bit (geometry, type, name, unique GUID, attributes); one new macos over both old ones.
-        self.assertEqual(kept.parts[:19], earlier.parts[:19])
+        installed = distinct(installed_table())
+        kept = keep_partitions(installed, plan(installed, layout, 0))
+        # Every entry bit for bit (geometry, type, name, unique GUID, attributes), and nothing is written.
+        self.assertEqual(kept.parts[:19], installed.parts[:19])
         macos = kept.parts[19]
         self.assertEqual((macos.number, macos.first, macos.last, macos.name, macos.kind, macos.guid),
-                         (20, earlier.parts[19].first, earlier.parts[20].last, MACOS_NAME, TYPES[MACOS_NAME], ''))
-        migrated = replace(kept, parts=kept.parts[:19] + [replace(macos, guid=GUID)])
-        self.assertEqual(commands(earlier, migrated), [
-            'sgdisk', '--set-alignment=1', '--delete=20', '--delete=21', f'--new=20:{macos.first}:{macos.last}',
-            f'--typecode=20:{TYPES[MACOS_NAME]}', '--change-name=20:macos', f'--partition-guid=20:{GUID}', '/dev/sda'])
-        # On this layout it is the table as it is, and nothing is written.
-        self.assertEqual(keep_partitions(migrated, plan(migrated, layout, 0)), migrated)
-        self.assertIsNone(commands(migrated, migrated))
+                         (20, installed.parts[19].first, installed.last, MACOS_NAME, TYPES[MACOS_NAME], installed.parts[19].guid))
+        self.assertEqual(len(kept.parts), len(installed.parts))
+        self.assertEqual(keep_partitions(kept, plan(kept, layout, 0)), installed)
+        self.assertIsNone(commands(installed, kept))
         # A plain install rewrites from userdata when it changes (with its identity and flags), and leaves it otherwise.
         stock = stock_table()
         fresh = plan(stock, layout, 0)
@@ -783,34 +776,26 @@ class Acceptance(unittest.TestCase):
         self.assertEqual([a for a in cmd if a.startswith('--delete=')], ['--delete=15'])
         self.assertIn(f'--partition-guid=15:{stock.part("userdata").guid}', cmd)
         self.assertIn(f'--attributes=15:=:0x{stock.part("userdata").flags}', cmd)
-        anew = plan(earlier, layout, 0)
+        anew = plan(installed, layout, 0)
         anew = replace(anew, parts=anew.parts[:15] + [replace(p, guid=GUID) for p in anew.parts[15:]])
-        self.assertEqual([a for a in commands(earlier, anew) if a.startswith('--delete=')],
-                         [f'--delete={n}' for n in range(16, 22)])
-        # A table where the plan moves anything before macos is refused: another Linux split or Android size (unless
-        # given), the layout before macos_nvram, a stock tablet.
+        self.assertEqual([a for a in commands(installed, anew) if a.startswith('--delete=')],
+                         [f'--delete={n}' for n in range(16, 21)])
+        # A table where the plan moves anything is refused: another Linux split or Android size (unless given), a stock
+        # tablet.
         custom = distinct(plan(original_table(), layout, 0, linux_gib=100))
         self.assertEqual(keep_partitions(custom, plan(custom, layout, 0, linux_gib=100)), custom)
         larger = distinct(plan(original_table(), layout, 0, android_gib=32))
-        nvram = plan(original_table(), layout, 0).part('macos_nvram')
-        before_nvram = replace(migrated, parts=migrated.parts[:18] + [
-            Partition(19, nvram.first, nvram.first + 48 * GIB // SECTOR - 1, 'macos_root', TYPES[MACOS_NAME], GUID),
-            Partition(20, nvram.first + 48 * GIB // SECTOR, migrated.last, 'macos_data', TYPES[MACOS_NAME], GUID)])
         for table, moved in ((custom, 'partition 17 \\(linux_data\\)'), (larger, 'partition 15 \\(userdata\\)'),
-                             (before_nvram, 'partition 19 \\(macos_nvram\\).*has macos_root'),
                              (stock_table(), 'partition 15 \\(userdata\\)')):
             with self.subTest(moved=moved), self.assertRaisesRegex(ValueError, 'Keeping Android and Linux needs ' + moved):
                 keep_partitions(table, plan(table, layout, 0))
 
     def test_install_keeping_android_and_linux(self):
         layout = 'android-linux-macos'
-        earlier = distinct(tablet_with_earlier_macos())
-        kept = keep_partitions(earlier, plan(earlier, layout, 0))
-        migrated = replace(kept, parts=kept.parts[:19] + [replace(kept.parts[19], guid=GUID)])
+        installed = distinct(installed_table())
         # boot_a with this bundle's Stage 0 and UEFI stays as it is; any other is hooked again and trial-booted first.
-        for name, table, boot, rehook in (('earlier', earlier, self.hooked_android_boot, False),
-                                          ('migrated', migrated, self.hooked_android_boot, False),
-                                          ('earlier-rehook', earlier, self.android_boot_bytes, True)):
+        for name, table, boot, rehook in (('kept', installed, self.hooked_android_boot, False),
+                                          ('rehook', installed, self.android_boot_bytes, True)):
             with self.subTest(name=name):
                 self.log = io.StringIO()
                 app = self.app(apply=True, layout=layout, table=table, next_boot='linux')
@@ -824,8 +809,7 @@ class Acceptance(unittest.TestCase):
                                  (table.parts[19].first, table.last, MACOS_NAME))
                 self.assertEqual(len(final.parts), 20)
                 gpt = [c for c in app.channel.commands if c.startswith('sgdisk --set-alignment=')]
-                self.assertEqual([re.findall(r'--delete=(\d+)', c) for c in gpt],
-                                 [] if table is migrated else [['20', '21']])
+                self.assertEqual(gpt, [])
                 self.assertFalse([c for c in app.fb.commands if 'erase' in c])
                 self.assertEqual([c[-2] for c in app.fb.commands if 'flash' in c],
                                  ['boot_a'] * rehook + ['macos_esp', 'macos_nvram', MACOS_NAME, MACOS_NAME] +
@@ -852,7 +836,7 @@ class Acceptance(unittest.TestCase):
         # A v1 identity is kept as update keeps it: its ECID and Wi-Fi address in a v2 file. Without a menu of the
         # user's, the ESP keeps the bundle's: nothing is written over it.
         self.log = io.StringIO()
-        app = self.keep_app('v1', tablet_with_earlier_macos(), self.hooked_android_boot)
+        app = self.keep_app('v1', installed_table(), self.hooked_android_boot)
         app.channel.files['/run/esp/' + identity.FILE] = pack_identity_v1(ecid, mac)
         del app.channel.files['/run/esp/' + main.MENU]
         self.run_app(app)
@@ -865,7 +849,7 @@ class Acceptance(unittest.TestCase):
             for apply in (False, True):
                 with self.subTest(name=name, apply=apply):
                     self.log = io.StringIO()
-                    app = self.keep_app(f'{name}-{apply}', tablet_with_earlier_macos(), self.hooked_android_boot,
+                    app = self.keep_app(f'{name}-{apply}', installed_table(), self.hooked_android_boot,
                                         apply=apply)
                     if installed is None:
                         del app.channel.files['/run/esp/' + identity.FILE]
@@ -884,40 +868,30 @@ class Acceptance(unittest.TestCase):
                 ('drop', self.hooked_android_boot, 'linux-macos', 'holds the Android kernel.*would drop it'),
                 ('add', self.hooked_macos_boot, 'android-linux-macos', 'has no Android kernel.*would add it')):
             with self.subTest(name=name):
-                app = self.keep_app('android-' + name, tablet_with_earlier_macos(), boot, layout=layout)
+                app = self.keep_app('android-' + name, installed_table(), boot, layout=layout)
                 with self.assertRaisesRegex(ValueError, refusal):
                     self.run_app(app)
                 self.assertFalse(self.writes(app))
 
     def test_resume_a_keeping_installation(self):
-        # Stopped after the GPT write or after the ESP flash, resume finishes without an erase, without touching a
-        # boot_a it keeps, and writes the kept identity and menu over the rewritten ESP.
+        # Stopped after the ESP flash or after the store before its header, resume finishes without an erase, without
+        # touching a boot_a it keeps, and writes the kept identity and menu over the rewritten ESP.
         class Reset(Exception):
             pass
 
-        def stop_after_gpt(app):
-            run = app.channel.run
-
-            def wrapped(command, **kwargs):
-                result = run(command, **kwargs)
-                if command.startswith('sgdisk --set-alignment='):
-                    raise Reset()
-                return result
-            app.channel.run = wrapped
-
-        def stop_after_esp(app):
+        def stop_after(app, step):
             save = app.save_state
 
             def wrapped():
                 save()
-                if app.state['completed'][-1:] == ['flash:macos_esp']:
+                if app.state['completed'][-1:] == [step]:
                     raise Reset()
             app.save_state = wrapped
 
-        for point, stop in (('gpt', stop_after_gpt), ('esp', stop_after_esp)):
+        for point, step in (('esp', 'flash:macos_esp'), ('store', 'flash:' + MACOS_NAME)):
             with self.subTest(point=point):
-                app = self.keep_app('resume-' + point, tablet_with_earlier_macos(), self.hooked_android_boot)
-                stop(app)
+                app = self.keep_app('resume-' + point, installed_table(), self.hooked_android_boot)
+                stop_after(app, step)
                 with self.assertRaises(Reset):
                     self.run_app(app)
                 if point == 'esp':

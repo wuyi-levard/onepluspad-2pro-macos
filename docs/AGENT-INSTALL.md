@@ -13,8 +13,8 @@
 
 1. **操作目标（四选一）**
    - `fresh`：首次全新安装，或更换系统卷/分区方案（**会清空整台平板 Android、Linux、macOS 的全部用户数据**）
-   - `update`：在系统盘相同的版本之间无损升级（保留 `macos` 分区上系统盘里的全部文件与设置、Android、Linux 及现有分区表；系统盘本身变化或从 `macos_root`/`macos_data` 旧布局过来时不能升级，须备份后重新安装；若 `stage0` 或板级 UEFI 有变化会自动重挂并校验 `boot_a`）
-   - `keep`：保留 Android 和 Linux（连同数据与分区表项），只重装 macOS；用于 `update` 不能升级的情况，包括从 `macos_root`/`macos_data` 旧布局（`0.7.x` 及更早）升到单个 `macos` 分区的版本（**会清空 macOS 上的全部文件与设置**）
+   - `update`：在系统盘相同的版本之间无损升级（保留 `macos` 分区上系统盘里的全部文件与设置、Android、Linux 及现有分区表；系统盘本身变化时不能升级，须备份后重新安装；若 `stage0` 或板级 UEFI 有变化会自动重挂并校验 `boot_a`）
+   - `keep`：保留 Android 和 Linux（连同数据与分区表项），只重装 macOS；用于 `update` 不能升级的情况（**会清空 macOS 上的全部文件与设置**）
    - `recover`：查看状态 `inspect`、中断后续跑 `resume`、回退升级或恢复原厂 Android `restore-android`
 2. **平板硬件规格**
    - 型号确认：必须是国内版一加平板 2 Pro（`OPD2413`，且 Bootloader 已解锁、当前活动槽为 A 槽；海外版 OnePlus Pad 3 不支持）
@@ -127,7 +127,7 @@ python3 tools/install \
 
 ## 状态 3B：无损原地升级（`update`）
 
-> 适用场景：将已安装的 `0.8.x` 升级到同系统卷基线的新版本（例如 `0.8.1`；`0.7.x` 及更早的旧布局用 `keep`），**保留 macOS 系统卷、个人文件、设置、Android 和 Linux 分区**。
+> 适用场景：将已安装的 `0.8.x` 升级到同系统卷基线的新版本（例如 `0.8.1`），**保留 macOS 系统卷、个人文件、设置、Android 和 Linux 分区**。
 
 ### 第 1 步：只读预览并确认兼容性
 
@@ -163,7 +163,7 @@ python3 tools/install update \
 
 ## 状态 3C：保留 Android 和 Linux，只重装 macOS（`keep`）
 
-> 适用场景：`update` 因系统盘变化或旧的 `macos_root`/`macos_data` 布局而拒绝，用户要保留 Android 和 Linux。**清空 macOS 上的全部用户数据，不擦 `userdata`、`metadata` 和 `linux_*`。**
+> 适用场景：`update` 因系统盘变化而拒绝，用户要保留 Android 和 Linux。**清空 macOS 上的全部用户数据，不擦 `userdata`、`metadata` 和 `linux_*`。**
 
 ### 第 1 步：只读预览
 
@@ -181,7 +181,7 @@ python3 tools/install \
 - `<LAYOUT>` 必须与已装的一致（有没有 Android 要与 `boot_a` 一致，不一致时安装器拒绝）；当初安装传过 `--android-gib`/`--linux-gib` 的，传同样的值，安装包也要用同样的参数构建。
 - 没有 Linux 的布局（`android-macos`、`macos`）没有 `erhai-switch` 存档，必须加 `--android-backup /path/to/original-android`（这台平板原厂的 `boot_a.img`、`init_boot_a.img`、`vendor_boot_a.img`）。
 - 预览会读 ESP：显示保留本机身份与用户的 `unixnu.toml`。报 `The ESP has no …IDENTITY.BIN` 或 `holds an unreadable …` 时已拒绝且零写入，通常是上一次 `keep` 在写回身份前中断：改用那次的 `--bundle`、`--work` 运行 `resume … --execute`，不要换新 `--work` 重跑。
-- 预览里第 1–19 个分区应与平板现有的完全一致，只有 `macos_root`/`macos_data` 换成一个 `macos` 分区（已经是 `macos` 分区时显示 `GPT unchanged`），且没有 `erase userdata`/`erase metadata`。安装器报 `Keeping Android and Linux needs partition …` 时表示该分区会移动，已拒绝且零写入：核对分区大小参数，不要改用 `fresh` 除非用户同意清空全部数据。
+- 预览里的分区应与平板现有的完全一致（显示 `GPT unchanged`），且没有 `erase userdata`/`erase metadata`。安装器报 `Keeping Android and Linux needs partition …` 时表示该分区会移动，已拒绝且零写入：核对分区大小参数，不要改用 `fresh` 除非用户同意清空全部数据。
 
 ### 第 2 步：在用户确认后执行
 
