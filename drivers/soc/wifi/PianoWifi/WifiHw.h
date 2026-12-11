@@ -497,12 +497,6 @@ constexpr uint32_t kCeDstRingHp = 0x400, kCeDstStatusRingHp = 0x408;
 // Level 5's own sizes: the IPC router's buffers, the firmware's memory regions and the QMI message buffer all come out of the same
 // arena as level 4's image, so the window is larger when level 5 runs (piano-wifi-dma, default 24 MiB at level 4, 64 at level 5).
 constexpr uint32_t kDmaWindowBytesL5 = 64u << 20;
-// The 32-bit question (wifi.md section 10.11): the chip's own driver gives it 36-bit addresses for the firmware's regions but
-// 32-bit ones for the rings of the data path, and XNU's memory is all above 4 GiB on piano, so a bypassing stream (level 3's) can
-// never produce a 32-bit address. piano-wifi-iova=1 therefore gives stream 0x1401 a translating context bank whose window starts
-// here and maps the arena in 2 MiB blocks (WifiSmmuWindow.h); the addresses handed to the chip are then this window's.
-constexpr uint32_t kIovaWindowBase = 0x20000000;   // 512 MiB: inside the first 1 GiB of a 32-bit input space
-constexpr uint32_t kIovaBlockBytes = 2u << 20;
 
 // ================================================== level 6: the copy engine, the host transport and the firmware's messages
 // Facts of the chip and of the three protocols on top of it, read from the Ubuntu kernel of section 3 for the wire shapes only

@@ -69,6 +69,4 @@ paths = [
     "package/include/tests/scm_lock_host.cpp",
     "package/include/tests/spmi_lock_host.cpp",
     "package/include/tests/wcn_rails_host.cpp",
-    "package/PianoWifi/WifiSmmuWindow.h",
-    "package/PianoWifi/WifiHw.h",
 ]

@@ -22,9 +22,12 @@
 // every window address, the apply order and its read-backs).
 #pragma once
 #include <stdint.h>
-#include "WifiHw.h"
 
 namespace pianowifi {
+
+constexpr uint32_t kIovaWindowBase = 0x20000000;   // 512 MiB: inside the first 1 GiB of a 32-bit input space
+constexpr uint32_t kIovaBlockBytes = 2u << 20;
+
 namespace iova {
 
 // ---- the apps SMMU's registers (ARM IHI 0062: global space, then a page per context bank) ----

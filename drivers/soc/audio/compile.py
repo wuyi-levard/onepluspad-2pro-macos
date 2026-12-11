@@ -27,4 +27,4 @@ if 'ErhaiAudio' in targets:
     subprocess.run([sys.executable, local/'audio/aw-profile.py', work/'AwProfile.h'], check=True)
     drivers['compile_driver']('ErhaiAudio', [*sorted((local/'audio').glob('*.cpp')), *sorted((local/'audio-input').glob('*.cpp')),
                               *(audio/n for n in ('PianoGpr.c','PianoAudioReach.c','AudioSequence.c'))],
-                              [local/'audio', local/'audio-input', audio, power/'PianoWifi', *deps, adsp], descriptor=local/'audio/ErhaiAudio.json')
+                              [local/'audio', local/'audio-input', audio, *deps, adsp], descriptor=local/'audio/ErhaiAudio.json')

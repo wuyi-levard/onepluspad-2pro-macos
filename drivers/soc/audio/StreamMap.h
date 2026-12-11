@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #pragma once
 #include "ErhaiAudioBoard.h"
-#include "WifiSmmuWindow.h"
+#include "../wifi/PianoWifi/WifiSmmuWindow.h"
 namespace erhai {
 using namespace pianowifi::iova;
 constexpr unsigned count = sizeof(erhai_audio_sids) / sizeof(*erhai_audio_sids);

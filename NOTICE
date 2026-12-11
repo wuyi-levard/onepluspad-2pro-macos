@@ -437,9 +437,9 @@ UniXNU-xiaomipad8pro (Leo Zhang), revision 3365412ecd7bfe63fd7a7c83e309a25c8bec6
   The six-amp graph follows packaging/audio/OnePlus-Pad-2-Pro.m4 from
   yzddmr6/onepluspad-2pro-mainline 7b862f9066dbc53f8646e7513188c7adb4400280
   (BSD-3-Clause).
-  drivers/soc/power holds the package/PianoPower files these drivers build,
-  package/include and package/PianoWifi/WifiSmmuWindow.h and WifiHw.h of that
-  revision without the package/ prefix (drivers/soc/power/ORIGIN.toml);
+  drivers/soc/power holds the package/PianoPower files these drivers build and
+  package/include of that revision without the package/ prefix
+  (drivers/soc/power/ORIGIN.toml);
   PianoPower/Sm8750Scm.{c,h} are MIT.
   drivers/soc/audio holds package/PianoAudio of that revision unchanged
   without the package/ prefix (drivers/soc/audio/ORIGIN.toml).
@@ -545,9 +545,8 @@ Erhai keyboard cover
   setup, stage-1 context programmer and HID interface reuse Leo Zhang's
   PianoBluetooth (GeniUart.h, BtBringup.h) and PianoKeyboard (HidDescriptors.h,
   PianoKeyboard.cpp) at UniXNU-xiaomipad8pro
-  3365412ecd7bfe63fd7a7c83e309a25c8bec6119 (BSD-2-Clause-Patent); the build
-  reads PianoWifi's WifiSmmuWindow.h and WifiHw.h from the native driver
-  revision, with their digests in pins/keyboard.lock.toml. The touchpad switch
+  3365412ecd7bfe63fd7a7c83e309a25c8bec6119 (BSD-2-Clause-Patent); the stage-1
+  window is PianoWifi's WifiSmmuWindow.h in drivers/soc/wifi. The touchpad switch
   (the sync and heartbeat state byte, general report 0x0c, command 0x11)
   follows vendor/oplus/kernel/device_info/pogo_keyboard/pogo_keyboard_core.c
   and owb.h in OnePlusOSS android_kernel_modules_and_devicetree_oneplus_sm8750
