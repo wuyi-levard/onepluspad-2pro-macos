@@ -517,6 +517,59 @@ def _copy_kept(rev, path):
     return blob is not None and blob.strip() in _blobs(rev)
 
 
+QUOTED_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"')
+
+
+def _in_tree(rev, path):
+    return git('rev-parse', '--verify', '-q', f'{rev}:{path}', check=False) is not None
+
+
+def _subject_removed(rev, path):
+    """A test deleted at rev with what it tests: a non-test file it includes is deleted at rev too, so it no longer
+    builds. A test's header that includes none goes when nothing left in its directory includes it."""
+    here = os.path.dirname(path)
+    subjects = []
+    for line in show(f'{rev}^', path):
+        match = QUOTED_INCLUDE.match(line)
+        for directory in (here, os.path.dirname(here)) if match else ():
+            candidate = os.path.normpath(os.path.join(directory, match.group(1)))
+            if _in_tree(f'{rev}^', candidate):
+                if not is_test(candidate):
+                    subjects.append(candidate)
+                break
+    if subjects:
+        return not all(_in_tree(rev, s) for s in subjects)
+    return path.endswith('.h') and git('grep', '-q', '-F', f'"{os.path.basename(path)}"', rev, '--', here,
+                                       check=False) is None
+
+
+IDENTIFIER = re.compile(r'\b[A-Za-z_]\w{2,}\b')
+
+
+@functools.lru_cache(maxsize=None)
+def _named_outside_tests(rev, name):
+    found = git('grep', '-l', '-w', '-F', '-e', name, rev, '--', check=False) or ''
+    return any(not is_test(line.split(':', 1)[1]) for line in found.splitlines())
+
+
+def _names_removed_code(rev, text):
+    """Names something code named before rev and only tests name at rev."""
+    return any(_named_outside_tests(f'{rev}^', n) and not _named_outside_tests(rev, n) for n in set(IDENTIFIER.findall(text)))
+
+
+def _removed_assertions(rev, lines):
+    """Removed assertion lines, but not those of a removed block that named removed code: they checked that code."""
+    count, block = 0, []
+    for kind, _, _, text in [*lines, (' ', None, None, '')]:
+        if kind == '-':
+            block.append(text)
+            continue
+        if block and not any(_names_removed_code(rev, t) for t in block):
+            count += sum(1 for t in block if ASSERTION.search(t))
+        block = []
+    return count
+
+
 # The build and registration files an import commit updates along with its tree.
 IMPORT_SUPPORT = ('NOTICE', 'pins/', 'tools/build', 'tests/host-tests.toml', 'tests/build/')
 
@@ -605,12 +658,12 @@ def check_lines(rev, short, files, pins, imported=False):
         in_kernel_or_drivers = path.startswith(('kernel/', 'drivers/'))
         in_spdx_guarded = path.startswith(('kernel/', 'drivers/', 'boot/menu/', 'userland/'))
         if f.status == 'D':
-            if is_test(f.old) and not upstream and not _copy_kept(rev, f.old):
+            if is_test(f.old) and not upstream and not _copy_kept(rev, f.old) and not _subject_removed(rev, f.old):
                 report('FAIL', 'dead', f'{short}:{f.old}', 'deletes a test file; keep the test, and change what it checks '
                        'only together with the behaviour it checks, saying why in the commit message')
             continue
         if is_test(f.old) and f.status != 'A' and not upstream:
-            removed = sum(1 for kind, _, _, text in f.lines if kind == '-' and ASSERTION.search(text))
+            removed = _removed_assertions(rev, f.lines)
             added = sum(1 for kind, _, _, text in f.lines if kind == '+' and ASSERTION.search(text))
             if removed > added:
                 report('FAIL', 'dead', f'{short}:{path}', f'removes {removed} assertion lines and adds {added}; keep every '

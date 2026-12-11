@@ -604,5 +604,65 @@ class PrCheckTests(unittest.TestCase):
             res = self.run_check(repo, '--base', 'main', '--no-tests')
             self.assertNotIn('FAIL tests absent', res.stdout)
 
+    def test_removing_a_test_with_the_code_it_includes_is_not_a_deleted_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_sample_repo(tmp)
+            spdx = '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+            (repo / 'drivers/soc/a/tests').mkdir(parents=True)
+            (repo / 'drivers/soc/a/Gone.h').write_text(spdx + 'static inline int gone(void) { return 0; }\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/Kept.h').write_text(spdx + 'static inline int kept(void) { return 0; }\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/helper.h').write_text(spdx + '#define HELPER 0\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/gone.c').write_text(
+                spdx + '#include "Gone.h"\n#include "helper.h"\nint main(void) { return gone() + HELPER; }\n', encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/kept.c').write_text(spdx + '#include "Kept.h"\nint main(void) { return kept(); }\n',
+                                                             encoding='utf-8')
+            run_git(repo, 'add', '.')
+            run_git(repo, 'commit', '-q', '-m', 'base: two headers and their tests')
+            run_git(repo, 'checkout', '-q', '-b', 'remove')
+            run_git(repo, 'rm', '-q', 'drivers/soc/a/Gone.h', 'drivers/soc/a/tests/gone.c', 'drivers/soc/a/tests/helper.h')
+            message = ['-m', 'a: remove gone', '-m', 'Nothing builds Gone.h.']
+            run_git(repo, 'commit', '-q', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertNotIn('FAIL dead ', res.stdout)
+
+            # The test of code that stays is still a deleted test.
+            run_git(repo, 'rm', '-q', 'drivers/soc/a/tests/kept.c')
+            run_git(repo, 'commit', '-q', '--amend', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertIn('FAIL dead ', res.stdout)
+            self.assertIn('kept.c', res.stdout)
+            self.assertNotIn('gone.c', res.stdout)
+
+    def test_removing_the_checks_of_removed_code_keeps_the_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_sample_repo(tmp)
+            spdx = '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+            head = spdx + '#include "Plans.h"\n#define CHECK(x) if (!(x)) return 1\nint main(void) {\n'
+            kept = '    CHECK(kept_plan());\n'
+            gone = '    int g = gone_plan();\n    CHECK(g == 1);\n'
+            tail = '    return 0;\n}\n'
+            (repo / 'drivers/soc/a/tests').mkdir(parents=True)
+            (repo / 'drivers/soc/a/Plans.h').write_text(
+                spdx + 'static inline int gone_plan(void) { return 1; }\nstatic inline int kept_plan(void) { return 1; }\n',
+                encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/plans.c').write_text(head + kept + '    int k = 0;\n' + gone + tail, encoding='utf-8')
+            run_git(repo, 'add', '.')
+            run_git(repo, 'commit', '-q', '-m', 'base: two plans and their checks')
+            run_git(repo, 'checkout', '-q', '-b', 'remove')
+            (repo / 'drivers/soc/a/Plans.h').write_text(spdx + 'static inline int kept_plan(void) { return 1; }\n',
+                                                        encoding='utf-8')
+            (repo / 'drivers/soc/a/tests/plans.c').write_text(head + kept + '    int k = 0;\n' + tail, encoding='utf-8')
+            message = ['-m', 'a: remove gone_plan', '-m', 'Nothing calls it.']
+            run_git(repo, 'commit', '-q', '-a', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertNotIn('FAIL dead ', res.stdout)
+
+            # The check of code that stays is still a removed assertion.
+            (repo / 'drivers/soc/a/tests/plans.c').write_text(head + '    int k = 0;\n' + tail, encoding='utf-8')
+            run_git(repo, 'commit', '-q', '-a', '--amend', *message)
+            res = self.run_check(repo, '--base', 'main', '--no-tests')
+            self.assertIn('FAIL dead ', res.stdout)
+            self.assertIn('removes 1 assertion', res.stdout)
+
 if __name__ == '__main__':
     unittest.main()
