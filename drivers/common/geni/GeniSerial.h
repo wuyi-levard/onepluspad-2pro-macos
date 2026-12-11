@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Portable UART/FIFO definitions and encoders from UniXNU-xiaomipad8pro,
-// package/PianoBluetooth/GeniUart.h, 3365412ecd7bfe63fd7a7c83e309a25c8bec6119.
+// Origin: https://github.com/lenzhang/UniXNU-xiaomipad8pro commit 3365412ecd7bfe63fd7a7c83e309a25c8bec6119
+// The GENI serial engine as a UART: register offsets and bits, decoders, and the clock, packing and set-up plans as pure functions.
+// Register facts from Linux qcom_geni_serial.c, qcom-geni-se.c and geni-se.h, read as the specification only.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
-namespace erhaiuart {
+
+namespace geni {
 constexpr uint32_t kForceDefault = 0x20, kOutputCtrl = 0x24, kCgcCtrl = 0x28, kGeniStatus = 0x40, kSerMClkCfg = 0x48,
                    kSerSClkCfg = 0x4c, kIfDisable = 0x64, kFwRevision = 0x68, kClkSel = 0x7c, kByteGran = 0x254,
                    kDmaModeEn = 0x258, kTxPack0 = 0x260, kTxPack1 = 0x264, kRxPack0 = 0x284, kRxPack1 = 0x288, kMCmd0 = 0x600,
@@ -109,6 +111,8 @@ inline ClockPlan planClock(uint32_t baud, uint32_t qupVersion, const uint32_t *l
   return p;
 }
 
+// The FIFO packing vectors for 8-bit words, four to a FIFO word, least significant byte first (what qcom_geni_serial asks
+// geni_se_config_packing for): four vectors of (start bit 9:5, direction 4, length - 1 3:1, stop 0), two to a register.
 struct Packing {
   uint32_t cfg0, cfg1, byteGran;
 };
@@ -231,4 +235,4 @@ inline uint32_t rxBytes(const RxStatus &r)
   return r.last ? (r.words - 1) * 4 + r.lastBytes : r.words * 4;
 }
 
-}
+}  // namespace geni

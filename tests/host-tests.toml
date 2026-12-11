@@ -148,7 +148,7 @@ run = "c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sa
 
 [[test]]
 name = "bluetooth-host"
-paths = ["drivers/soc/bluetooth/", "boards/erhai/board.toml"]
+paths = ["drivers/soc/bluetooth/", "drivers/common/geni/", "boards/erhai/board.toml"]
 run = '''
 python3 drivers/soc/wifi/board-header.py boards/erhai/board.toml "$OUT/ErhaiWifiBoard.h"
 c++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -159,7 +159,7 @@ c++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanit
 
 [[test]]
 name = "bluetooth-sleep-resume"
-paths = ["drivers/soc/bluetooth/", "boards/erhai/board.toml"]
+paths = ["drivers/soc/bluetooth/", "drivers/common/geni/", "boards/erhai/board.toml"]
 run = '''
 python3 drivers/soc/wifi/board-header.py boards/erhai/board.toml "$OUT/ErhaiWifiBoard.h"
 c++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -170,7 +170,7 @@ c++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanit
 
 [[test]]
 name = "bluetooth-bringup"
-paths = ["drivers/soc/bluetooth/", "boards/erhai/board.toml", "pins/kernel.lock.toml"]
+paths = ["drivers/soc/bluetooth/", "drivers/common/geni/", "boards/erhai/board.toml", "pins/kernel.lock.toml"]
 needs = ["BUILD"]
 run = '''
 c=$(python3 -c 'import tomllib; print([o["commit"] for o in tomllib.load(open("pins/kernel.lock.toml", "rb"))["origin"] if o["name"] == "native"][0])')

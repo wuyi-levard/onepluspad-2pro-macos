@@ -192,6 +192,8 @@ static void testUartPlan()
   const Packing k = uartPacking();
   CHECK(k.cfg0 == 0x4380e && k.cfg1 == 0xc3e0e && k.byteGran == 0);
   UartOptions o;
+  o.baud = kInitBaud;
+  o.hwFlow = true;
   UartPlan p = planUart(o, 0x30090000, 16, kS6Rates, kS6RateCount);
   CHECK(p.ok && p.count > 20);
   auto value = [&](uint32_t off) -> long long {

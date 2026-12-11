@@ -5,7 +5,7 @@
 // 658c139dd9f3f51acd019545febb65f7a7956be2. The serial engine belongs to the cover.
 #include "KeyboardUart.h"
 #include "KeyboardBoard.h"
-#include "GeniFifo.h"
+#include "../../../common/geni/GeniSerial.h"
 #include "GeniDma.h"
 #include "QupDma.h"
 #include <IOKit/IOLib.h>
@@ -19,6 +19,7 @@
 extern "C" IOReturn armcpu_spi_attach(uint32_t,bool,void (*)(void *),void *,uint32_t *,uint64_t *);
 extern "C" volatile uint32_t sm8750_gcc_vote_owner;
 namespace erhaiuart {
+using namespace geni;
 namespace {
 struct Region {
     IOMemoryMap *map; uintptr_t va;
