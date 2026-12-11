@@ -440,7 +440,7 @@ UniXNU-xiaomipad8pro (Leo Zhang), revision 3365412ecd7bfe63fd7a7c83e309a25c8bec6
   drivers/soc/power holds the package/PianoPower files these drivers build,
   package/include and package/PianoWifi/WifiSmmuWindow.h and WifiHw.h of that
   revision without the package/ prefix (drivers/soc/power/ORIGIN.toml);
-  include/PianoGpuQualificationDisplay.h and PianoPower/Sm8750Scm.{c,h} are MIT.
+  PianoPower/Sm8750Scm.{c,h} are MIT.
   drivers/soc/audio holds package/PianoAudio of that revision unchanged
   without the package/ prefix (drivers/soc/audio/ORIGIN.toml).
 
