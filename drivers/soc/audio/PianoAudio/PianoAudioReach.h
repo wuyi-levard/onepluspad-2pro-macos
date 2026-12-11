@@ -1,14 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
-/* The audio DSP's graph manager (APM) and resource manager (PRM) commands for piano's speaker and microphone paths, as GPR packets.
- * UniXNU-sheng package/ShengAudioReach.{h,c} (UPSTREAM: the packet writer, the graph-open layout, the graph commands, the memory map,
- * the buffer commands, the PRM requests and the answer parser, hardware-verified on SM8550) with piano's graphs instead of sheng's:
- *   speaker device subgraph 0x4005:  [LOG 0x6050] -> [MFC 0x6051] -> [TDM sink 0x6052] (LPAIF secondary TDM, 4 x 32-bit slots)
- *   playback stream subgraph 0x4001: [WR_SH 0x6001] -> [PCM DEC 0x6002] -> [PCM CNV 0x6003] -> [LOG 0x6004] -> device LOG 0x6050
- *   mic device subgraph 0x4008:      [codec DMA source 0x6080 (VA TX0)] -> [LOG 0x6081]
- *   capture stream subgraph 0x4003:  device LOG 0x6081 -> [LOG 0x6020] -> [MFC 0x6021] -> [PCM CNV 0x6022] -> [PCM ENC 0x6023] -> [RD_SH 0x6024]
- * (xiaomipad-8pro-mainline device/audio/Xiaomi-Pad-8-Pro.m4 and linux-msm audioreach-topology, BSD-3-Clause: the graphs Ubuntu plays
- * and records with on piano). Module, parameter and payload layouts are the AudioReach API's (as Linux's q6apm/audioreach implement it:
- * GPL-2.0, read as a specification only). Each packet stays within one GLINK intent (GPR_MAX_PACKET). Pure encoding: no I/O, no waits. */
+/* The DSP's APM and PRM commands as GPR packets, each within one GLINK intent (packet writer and layouts: UniXNU-sheng, UPSTREAM).
+ * Graphs: speaker device 0x4010 (LOG, MFC, TDM sink), playback stream 0x4001, mic device 0x4009 (codec DMA TX3, LOG), capture 0x4003. */
 #ifndef PIANO_AUDIOREACH_H
 #define PIANO_AUDIOREACH_H
 #include <stdint.h>
@@ -75,8 +67,7 @@ extern "C" {
 #define AR_LOG_CODE_DEVICE 0x19abu   /* the topology's logger codes (tap point 1, mode 0) */
 #define AR_LOG_CODE_STREAM 0x19afu
 
-/* PCM channel types (the AudioReach API's): the four TDM slots carry FL, FR, LS, RS = top left, top right, bottom left, bottom right
- * (landscape, front camera on top), the order the MFC in front of the TDM sink routes by. */
+/* PCM channel types (the AudioReach API's) of a 4-channel stream. */
 #define AR_CH_FL 1u
 #define AR_CH_FR 2u
 #define AR_CH_LS 4u
@@ -94,13 +85,12 @@ typedef struct {
     uint32_t intf_idx;       /* 1 secondary */
     uint16_t sync_src;       /* 1 internal (the SoC drives bit clock and frame sync) */
     uint16_t data_out_enable;
-    uint32_t slot_mask;      /* 0xf */
+    uint32_t slot_mask;
     uint16_t slots, slot_width;
-    uint16_t sync_mode;      /* 1 long sync (the stock ACDB has entries with 1 and 0: the first value to revisit on clock errors) */
+    uint16_t sync_mode;
     uint16_t invert_sync, data_delay;
 } ArTdm;
-/* piano's frame: 48 kHz, 4 x 32-bit slots, mask 0xf, internal long sync, data delay 1, data out enabled (Ubuntu's topology from the
- * stock ACDB). The bit clock is 48000 * 4 * 32 = 6.144 MHz. */
+/* The board's frame (board.toml): every slot of the TDM at the slot width, internal short sync, no data delay. */
 void ar_piano_tdm(ArTdm *t);
 #define AR_TDM_BIT_CLOCK (ERHAI_AUDIO_SAMPLE_RATE * ERHAI_AUDIO_TDM_SLOTS * ERHAI_AUDIO_SLOT_WIDTH)
 

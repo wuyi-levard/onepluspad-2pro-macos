@@ -105,8 +105,7 @@ constexpr int64_t fixed64(uint32_t hz) { return int64_t(hz) << 32; }
 // Wired kernel memory a client maps: the engine status and the ring.
 const IOOptionBits Shared = IOOptionBits(kIODirectionInOut) | IOOptionBits(kIOMemoryKernelUserShared);
 
-// The two devices share one transport, which starts/stops each direction independently: a combined view so either device starting or
-// stopping tells the transport the right {output, input} pair.
+// One transport for both devices: a start or stop of either must pass both directions' state.
 const PianoPcmTransport *gTransport;
 IOLock *gTransportLock;
 bool gOutRunning, gInRunning;
@@ -298,8 +297,7 @@ void PianoAudioDevice::free() {
     super::free();
 }
 
-// The description the HAL caches (HALB_UCObject::CacheProperties) and VirtualAudio classifies the device by. Published on the device
-// and copied onto each user client, since the HAL reads some keys through the service and some through the connection.
+// On the device and on each user client: the HAL reads some keys through the service, some through the connection.
 void PianoAudioDevice::publish(IORegistryEntry *e) {
     e->setProperty("device UID", uid);
     e->setProperty("device name", uid);
@@ -324,12 +322,10 @@ void PianoAudioDevice::publish(IORegistryEntry *e) {
     e->setProperty("supports client description", kOSBooleanFalse);
     e->setProperty("wants output trap", kOSBooleanFalse);
     e->setProperty("wants input trap", kOSBooleanFalse);
-    /* HALS_Device::CanBeDefaultDevice asks these through the IOAudio2
-     * property path. Keep the direction-specific answers explicit. */
+    /* HALS_Device::CanBeDefaultDevice reads these through the IOAudio2 property path. */
     e->setProperty("can be system default", kOSBooleanTrue);
     e->setProperty("can be content default", kOSBooleanTrue);
     e->setProperty("can be default", kOSBooleanTrue);
-    // One direction each: the speaker device has an output stream, the mic device an input stream.
     const char *key = isInput ? "input streams" : "output streams";
     if (OSArray *a = streams(StreamID, channels(), isInput ? TerminalMicrophone : TerminalSpeaker)) { e->setProperty(key, a); a->release(); }
     if (OSArray *a = controls()) { e->setProperty("controls", a); a->release(); }
@@ -417,8 +413,7 @@ IOReturn PianoAudioDevice::apply(OSObject *properties, IORegistryEntry *client) 
         if (client) setNumber(client, "exclusive access owner", uint32_t(hogOwner));
     }
     if (controlsChanged) {
-        /* setProperty emits the IORegistry change; rebuilding the dictionary
-         * makes the new scalar/mute values visible to HAL property reads. */
+        /* The HAL reads the controls from the rebuilt description. */
         publish(this);
         if (client) publish(client);
     }
@@ -477,8 +472,7 @@ IOReturn PianoAudioDevice::startIO() {
     }
     if (!running) {
         while (stopping) IOLockSleep(lock, &stopping, THREAD_UNINT);
-        /* Only kernel batching changes at StartIO. HAL has already cached the
-         * fixed ring/safety/latency tuple before calling this selector. */
+        /* The HAL cached the ring, safety offset and latency before this selector; only the batching changes here. */
         timingMode = selectedTimingMode();
         const TimingProfile &tp = timingProfile(timingMode);
         bzero(ring->getBytesNoCopy(), tp.ringFrames * 2u * channels());
@@ -607,10 +601,8 @@ uint32_t PianoAudioDevice::pullOutput(int16_t *stereo, uint32_t count, uint64_t 
 
 void PianoAudioDevice::engineMain(void *self, wait_result_t) { static_cast<PianoAudioDevice *>(self)->run(); }
 
-// One period per pass, on the device's own clock: period n ends at startTime + n periods. The speaker device hands the period the
-// hardware position just passed to the transport, then erases the ring so a client that stops writing plays silence. The mic device
-// fills the period the HAL is about to read (safety-offset behind) with the transport's frames, or silence. The zero time stamp moves
-// at each wrap of the ring, as IOAudioFamily's engines do.
+// Period n ends at startTime + n periods. The speaker erases each period it hands on, so a client that stops writing plays silence;
+// the zero time stamp moves at each ring wrap, as IOAudioFamily's engines do.
 void PianoAudioDevice::run() {
     retain();
     thread_set_thread_name(current_thread(), isInput ? "piano-audio-in" : "piano-audio-out");
@@ -735,7 +727,6 @@ IOReturn PianoAudioUserClient::externalMethod(uint32_t selector, IOExternalMetho
         if (!result) {
             const uint32_t applied = id == ControlMute ? (device->masterMute ? 1U : 0U) : device->volumePercent;
             const mach_msg_return_t sent = sendControlNotification(id, applied);
-            // Bounded receipt/apply/send witness; no changes to transport timing.
             if (__sync_fetch_and_add(&controlLogCount, 1) < 32)
                 IOLog("PianoAudio: counted-cval64:raw-integer UCID %u input %llu applied %u count 1 bytes 64 send 0x%x\n",
                       id, (unsigned long long)raw, applied, unsigned(sent));
@@ -805,9 +796,8 @@ IOReturn PianoAudioUserClient::registerNotificationPort(mach_port_t port, UInt32
     return kIOReturnSuccess;
 }
 
-// OSMetaClass keeps its superclass after the vtable pointer and the reserved expansion pointer (libkern/c++/OSMetaClass.h: reserved,
-// superClassLink, className). Checked against the superclass the class was defined with before it is changed, and the new parent must
-// itself derive from that class, so every cast the C++ class allows stays true.
+// The superclass link is the third word (libkern/c++/OSMetaClass.h: vtable, reserved, superClassLink). The new parent must derive
+// from the defined superclass, so every cast the C++ class allows stays true.
 static bool reparent(const OSMetaClass *meta, const OSMetaClass *defined, const char *family) {
     const OSSymbol *name = OSSymbol::withCString(family);
     const OSMetaClass *parent = name ? OSMetaClass::getMetaClassWithName(name) : nullptr;
@@ -820,7 +810,6 @@ static bool reparent(const OSMetaClass *meta, const OSMetaClass *defined, const 
     return true;
 }
 
-// Publishes one device of a role (input/output) with its UID on a built-in nub of IOResources.
 static bool publishDevice(IOService *resources, bool input, const char *uid, const char *nubName) {
     IOService *nub = OSTypeAlloc(IOService);
     if (!nub || !nub->init()) { OSSafeReleaseNULL(nub); return false; }
@@ -836,7 +825,7 @@ static bool publishDevice(IOService *resources, bool input, const char *uid, con
 
 extern "C" int piano_audio_devices_stage(void) { return gStage; }
 
-// The adapter serializes calls and adds each direction when its transport is ready.
+// Called serialized by ErhaiAudioOutput, once per direction as its transport becomes ready.
 static unsigned gPublishedDirections;
 extern "C" int erhai_audio_devices_attach_mask(const PianoPcmTransport *transport, unsigned mask) {
     IOService *resources = IOService::getResourceService();
