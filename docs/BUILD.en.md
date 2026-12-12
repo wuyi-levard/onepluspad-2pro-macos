@@ -281,6 +281,13 @@ Pass that JSON as `--memory-map` to the desktop build; installed Ubuntu is no lo
 tools/build stage0 --inputs /path/to/inputs --output /path/to/build
 ```
 
+To start a development build on an installed tablet without changing the ESP, put `BOOT.BIN` and the `UniXNU.efi` that boots it into an image for `fastboot boot` only (not sealed with AVB, at most 240 MiB). That boot reads only the tablet's identity and menu from the ESP; a reset returns the tablet to the installed system.
+
+```sh
+python3 tools/boot-hook.py --no-android --stage0 /path/to/build/stage0.bin --uefi /path/to/build/boot-esp-persistent.img \
+  --bundle /path/to/build/BOOT.BIN --boot-manager /path/to/build/UniXNU.efi -o /path/to/ram.img
+```
+
 The system disk's size must match the target layout. `tools/build desktop --layout linux-macos` (or `macos`, `android-macos`, `android-linux-macos`) derives it from the size of the `macos` partition the layout gives, and rebuilds an existing disk of another size. To query it:
 
 ```sh

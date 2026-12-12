@@ -281,6 +281,13 @@ python3 tools/install inspect --serial DEVICE_SERIAL \
 tools/build stage0 --inputs /path/to/inputs --output /path/to/build
 ```
 
+开发时在已装好的平板上临时启动一个构建，不改 ESP：把 `BOOT.BIN` 和启动它的 `UniXNU.efi` 一起放进只供 `fastboot boot` 用的镜像（不封装 AVB，最大 240 MiB）。这次启动只从 ESP 读本机身份和菜单；复位后平板回到已装的系统。
+
+```sh
+python3 tools/boot-hook.py --no-android --stage0 /path/to/build/stage0.bin --uefi /path/to/build/boot-esp-persistent.img \
+  --bundle /path/to/build/BOOT.BIN --boot-manager /path/to/build/UniXNU.efi -o /path/to/ram.img
+```
+
 系统盘大小须与目标布局一致。`tools/build desktop --layout linux-macos`（或 `macos`、`android-macos`、`android-linux-macos`）按布局给 `macos` 分区的大小算出系统盘大小，大小不符的已有系统盘会重建。可先查询：
 
 ```sh
