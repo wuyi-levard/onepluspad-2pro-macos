@@ -3,6 +3,21 @@
 
 [中文](CHANGELOG.md)
 
+## 0.8.2
+
+2026-12-12
+
+Patch release: the screen lock asks for the password as set, with the grace period kept across restarts; PPS chargers enter fast charging the stock way; every Wi‑Fi menu refresh really scans; Wi‑Fi is the built-in primary interface `en0`; unplugging and replugging the USB cable needs no restart; a set of kernel interfaces is open only to callers with the right; about 55,000 lines of code that no build used and of compatibility code for older versions are gone. Upgrading from `0.8.x` reinstalls macOS only.
+
+- **Screen lock and password** (#153): the device keybag follows the screen lock. With the password required immediately, a wake asks for it; set to 5 minutes, a wake within 5 minutes does not and a later one does; set to off, none does; widgets show placeholders while locked, as on a Mac. The kernel checks an unlock with a password against the password hash (SALTED-SHA512-PBKDF2) in the tablet's user record, in about 0.16 seconds; the keybag keeps no password or digest of it, and after an administrator resets the password the new one works at once and the old one is refused. The grace period is kept in NVRAM and survives a restart.
+- **PPS fast charging** (#186): PPS is entered as the stock firmware does: the input is suspended before the first request, and the voltage is raised step by step until the charge pump switches, with no time limit; the earlier timeouts and retry cap are gone. In simulation, a charger that cuts its output when the load exceeds the request tripped twice and never reached fast charging before, and now does not trip, with 4.9 A through the pump; from the first request to fast charging took 13.8 → 9.3 seconds on a 3 A PPS charger and 9.2 → 4.7 seconds on a PPS-only charger.
+- **Wi‑Fi scanning**: every live scan the menu or the system starts really scans (26 channels, about 2.2 seconds) and updates the list as soon as it ends; it used to be answered from the existing list, so a new network appeared only after a background scan. Joining a network no longer stops the background scan.
+- **Wi‑Fi is en0**: Wi‑Fi is the built-in primary interface `en0` with the tablet's own MAC address (the same as NVRAM's ROM), as on a Mac. Changing the Wi‑Fi state is open only to system components holding the Wi‑Fi entitlement and to root.
+- **Unplugging the USB cable** (#180): unplugging ends the device session, and plugging into a Mac or a hub sets it up again without a restart. Thanks to @EnglandLobster.
+- **Interface access**: the charge limit accepts only root or the logged-in user, and suspending the charging input only root; the microphone and speaker drivers are open only to the system audio process, and volume and mute accept only root or the logged-in user; video encoding and decoding reach only the caller's own image buffers, where they used to reach other processes' as well. `SECURITY` describes these boundaries.
+- **Code cleanup**: code that no build compiled (the imported charging driver, the uncompiled audio driver, a duplicate copy inside the USB host driver and others) and compatibility and migration code for older versions are removed, about 55,000 lines in all; each driver builds to the same result before and after.
+- **Development builds**: a development image for a temporary boot carries its own boot files and boot manager and no longer writes `macos_esp`; a reset in the middle leaves the tablet in the installed system.
+
 ## 0.8.1
 
 2026-12-11
