@@ -410,6 +410,9 @@ bool PianoWifi80211::start(IOService *provider)
     note80211("no memory for the apple80211 state: not started");
     return false;
   }
+  // The provider is PianoWifi; matching would not find it yet, since this starts inside PianoWifi::start's registerService.
+  fWifi = provider;
+  fWifi->retain();
   reset(*fState);
   uint32_t accept = 0;
   if (PE_parse_boot_argn("piano-wifi-apple80211-accept", &accept, sizeof accept)) fState->accept = accept;
@@ -438,17 +441,13 @@ bool PianoWifi80211::start(IOService *provider)
   IOEthernetAddress mac = {};
   getHardwareAddress(&mac);
   for (unsigned i = 0; i < 6; ++i) fState->mac[i] = mac.bytes[i];
-  if (OSDictionary *matching = IOService::serviceMatching("PianoWifi")) {
-    fWifi = IOService::copyMatchingService(matching);
-    matching->release();
-  }
   IOLockLock(fLock);
   refreshScanLocked();
   const uint32_t networks = fState->scan.count;
   IOLockUnlock(fLock);
   setProperty("piano-wifi-apple80211", true);
-  note80211("started (piano-wifi-apple80211=1): %u network(s) in PianoWifi's scan list%s; waiting for the BSD interface",
-            unsigned(networks), fWifi ? "" : " (PianoWifi not found: no scan list)");
+  note80211("started (piano-wifi-apple80211=1): %u network(s) in PianoWifi's scan list; waiting for the BSD interface",
+            unsigned(networks));
   fSysctl = registerAcceptSysctl(this);
   note80211("user-client mode %#x (machdep.piano_wifi_a80211_uc changes it at run time: 0x1 a client offered, 0x2 the controller "
             "carries IOInterfaceName, 0x4 event payloads, 0x8 the interface's class IO80211Interface (boot only), 0x10 the event "
@@ -840,7 +839,7 @@ void PianoWifi80211::refreshScanLocked()
   using namespace pianowifi::a80211;
   ScanSnapshot &snap = fState->scan;
   snap.count = 0;
-  OSObject *property = fWifi ? fWifi->copyProperty("piano-wifi-scan") : nullptr;
+  OSObject *property = fWifi->copyProperty("piano-wifi-scan");
   OSArray *list = OSDynamicCast(OSArray, property);
   for (unsigned i = 0; list && i < list->getCount() && snap.count < pianowifi::kScanEntriesMax; ++i) {
     OSDictionary *d = OSDynamicCast(OSDictionary, list->getObject(i));
