@@ -20,9 +20,17 @@ class AppleSmartBatteryPack : public IOService {
 };
 OSDefineMetaClassAndStructors(AppleSmartBatteryPack, IOService)
 
+class AppleSmartBatteryBank : public IOService {
+    OSDeclareDefaultStructors(AppleSmartBatteryBank)
+};
+OSDefineMetaClassAndStructors(AppleSmartBatteryBank, IOService)
+
 class AppleSmartBattery : public IOPMPowerSource {
     OSDeclareDefaultStructors(AppleSmartBattery)
     AppleSmartBatteryPack *pack = nullptr;
+    AppleSmartBatteryBank *bank = nullptr;
+    bool packRegistered = false;
+    bool bankRegistered = false;
     OSString *packSerial = nullptr;
     erhaipower::PackCycles packCycles;
     erhaipower::Reserve reserveState;
@@ -47,13 +55,21 @@ class AppleSmartBattery : public IOPMPowerSource {
     }
 public:
     void free() override {
+        OSSafeReleaseNULL(bank);
         OSSafeReleaseNULL(pack);
         OSSafeReleaseNULL(packSerial);
         IOPMPowerSource::free();
     }
     void initPackSerial() { packSerial = OSString::withCString(erhaipower::kPackSerial); }
     void registerPack() {
-        if (pack) pack->registerService(kIOServiceSynchronous);
+        if (pack && !packRegistered) {
+            pack->registerService(kIOServiceSynchronous);
+            packRegistered = true;
+        }
+        if (bank && !bankRegistered) {
+            bank->registerService(kIOServiceSynchronous);
+            bankRegistered = true;
+        }
     }
     static uint32_t familyCode(erhaipower::AdapterKind k) {
         switch (k) {
@@ -187,6 +203,21 @@ public:
                     candidate->setProperty("BatteryData", batteryData) &&
                     candidate->attach(this)) {
                     pack = candidate;
+                    newPack = true;
+                } else {
+                    OSSafeReleaseNULL(candidate);
+                }
+            }
+            if (bank) {
+                bank->setProperty("BatteryData", batteryData);
+            } else if (pack) {
+                // macOS 27.3 powerd (_findBankEntryByIndex) expects AppleSmartBatteryBank[0] under pack.
+                AppleSmartBatteryBank *candidate = OSTypeAlloc(AppleSmartBatteryBank);
+                if (candidate && candidate->init() &&
+                    candidate->setProperty("ID", (uint64_t)0, 32) &&
+                    candidate->setProperty("BatteryData", batteryData) &&
+                    candidate->attach(pack)) {
+                    bank = candidate;
                     newPack = true;
                 } else {
                     OSSafeReleaseNULL(candidate);
