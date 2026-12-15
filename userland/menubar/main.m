@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // ErhaiStatus: lightweight macOS menu bar utility for OnePlus Pad 2 Pro.
-// Displays live CPU/memory/network/charging telemetry in a Retina template bar
+// Displays live CPU/memory/network/charging telemetry in a Retina menu bar
 // item and Apple Control Center–style Bento popover, switches OS via
 // ErhaiBootMailbox, checks GitHub Releases for updates, and shows notices.
 #import <AppKit/AppKit.h>
 #import <IOKit/ps/IOPowerSources.h>
+#import <QuartzCore/QuartzCore.h>
 #import "BootSwitch.h"
 #import "MenuBarRenderer.h"
 #import "StatusFormat.h"
@@ -126,6 +127,7 @@ static void saveStatusPrefs(NSUserDefaults *d, ErhaiStatusPrefs p) {
 }
 
 static void limitedPowerCallback(void *context);
+static void *kAppearanceKVOContext = &kAppearanceKVOContext;
 
 @interface ErhaiStatusApp : NSObject <NSApplicationDelegate, NSPopoverDelegate, ErhaiStatusPopoverDelegate>
 @property (nonatomic, strong) NSStatusItem *statusItem;
@@ -143,6 +145,10 @@ static void limitedPowerCallback(void *context);
 
     ErhaiStatusPrefs _prefs;
     NSString *_lastBarSignature;
+    CALayer *_barContentLayer;
+    ErhaiBarLayerState _barState;
+    NSAppearanceName _lastAppearanceName;
+    NSStatusBarButton *_observedButton;
 
     ErhaiCpuSample _cpu;
     ErhaiMemSample _mem;
@@ -214,6 +220,10 @@ static void limitedPowerCallback(void *context);
                                              selector:@selector(onThermalChange:)
                                                  name:NSProcessInfoThermalStateDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(onScreenParametersChange:)
+                                                 name:NSApplicationDidChangeScreenParametersNotification
+                                               object:nil];
 
     // Baseline sample so the menu bar renders live metrics immediately.
     _cpu = [_metrics sampleCpu];
@@ -247,6 +257,10 @@ static void limitedPowerCallback(void *context);
 - (void)applicationWillTerminate:(NSNotification *)notification {
     (void)notification;
     [self stopAllTimersAndPowerSources];
+    if (_observedButton) {
+        [_observedButton removeObserver:self forKeyPath:@"effectiveAppearance" context:kAppearanceKVOContext];
+        _observedButton = nil;
+    }
     [[NSWorkspace sharedWorkspace].notificationCenter removeObserver:self];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
@@ -256,6 +270,16 @@ static void limitedPowerCallback(void *context);
     NSStatusBarButton *btn = self.statusItem.button;
     btn.title = @"";
     btn.imagePosition = NSImageOnly;
+    if (btn) {
+        btn.wantsLayer = YES;
+        _barContentLayer = [CALayer layer];
+        _barContentLayer.contentsGravity = kCAGravityCenter;
+        _barContentLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+        _barContentLayer.frame = btn.bounds;
+        [btn.layer addSublayer:_barContentLayer];
+        [btn addObserver:self forKeyPath:@"effectiveAppearance" options:0 context:kAppearanceKVOContext];
+        _observedButton = btn;
+    }
     btn.target = self;
     btn.action = @selector(togglePopover:);
     [btn sendActionOn:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)];
@@ -328,21 +352,74 @@ static void limitedPowerCallback(void *context);
     _netHistoryCount = rxCount;
 }
 
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
+                       context:(void *)context {
+    if (context == kAppearanceKVOContext) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ErhaiStatusApp *strongSelf = weakSelf;
+            if (!strongSelf || [strongSelf isSuspended]) return;
+            [strongSelf updateStatusBarImage];
+        });
+        return;
+    }
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+}
+
+- (void)onScreenParametersChange:(NSNotification *)notification {
+    (void)notification;
+    if ([self isSuspended]) return;
+    [self updateStatusBarImage];
+}
+
 - (void)updateStatusBarImage {
+    NSStatusBarButton *btn = self.statusItem.button;
+    if (!btn || !_barContentLayer) return;
+
     NSString *sig = [_barRenderer signatureForPrefs:_prefs
                                                 cpu:_cpu
                                              memory:_mem
                                             network:_net
                                               power:_power];
-    if ([sig isEqualToString:_lastBarSignature]) return;
-    _lastBarSignature = sig;
+    NSAppearance *appearance = btn.effectiveAppearance ?: [NSAppearance currentDrawingAppearance];
+    NSAppearanceName appearanceName = appearance.name ?: @"";
+    CGFloat scale = btn.window.backingScaleFactor;
+    if (scale < 1.0) scale = [NSScreen mainScreen].backingScaleFactor;
+    if (scale < 1.0) scale = 1.0;
 
-    NSImage *img = [_barRenderer renderImageForPrefs:_prefs
-                                                 cpu:_cpu
-                                              memory:_mem
-                                             network:_net
-                                               power:_power];
-    self.statusItem.button.image = img;
+    if (!erhai_bar_should_render(&_barState,
+                                 [sig isEqualToString:_lastBarSignature],
+                                 [appearanceName isEqualToString:_lastAppearanceName],
+                                 scale)) {
+        return;
+    }
+
+    CGFloat newWidth = 0.0;
+    CGImageRef cgImg = [_barRenderer createBarCGImageForPrefs:_prefs
+                                                          cpu:_cpu
+                                                       memory:_mem
+                                                      network:_net
+                                                        power:_power
+                                                   appearance:appearance
+                                                        scale:scale
+                                                     outWidth:&newWidth];
+    if (!cgImg) return;
+
+    _lastBarSignature = sig;
+    _lastAppearanceName = [appearanceName copy];
+
+    if (erhai_bar_commit_needs_resize(&_barState, newWidth, scale)) {
+        self.statusItem.length = newWidth;
+    }
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _barContentLayer.contentsScale = scale;
+    _barContentLayer.contents = (__bridge id)cgImg;
+    [CATransaction commit];
+    CGImageRelease(cgImg);
 }
 
 - (void)refreshPopoverTelemetry {
