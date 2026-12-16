@@ -857,6 +857,19 @@ paths = ["userland/menubar/"]
 run = "python3 userland/menubar/tests/localization_test.py"
 
 [[test]]
+name = "menubar-popover"
+paths = ["userland/menubar/"]
+run = '''
+if [[ $(uname -s) == Darwin ]]; then
+    cd userland/menubar
+    clang -Wall -Wextra -Werror -fobjc-arc -mmacosx-version-min=14.0 -I. \
+        tests/popover_test.m StatusPopoverView.m -framework AppKit -framework Foundation \
+        -framework CoreGraphics -framework QuartzCore -o "$OUT/t"
+    "$OUT/t"
+fi
+'''
+
+[[test]]
 name = "menubar-version"
 paths = ["userland/menubar/ErhaiVersion.h", "userland/menubar/tests/"]
 run = "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iuserland/menubar userland/menubar/tests/version_test.c -o $OUT/t && $OUT/t"
