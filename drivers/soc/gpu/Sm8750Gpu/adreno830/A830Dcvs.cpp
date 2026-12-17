@@ -68,7 +68,7 @@ IOReturn A830Dcvs::init(const A830DcvsConfig &config,const A830DcvsTable &table,
     haveSample_=false;down_=saturated_=0;raisedLast_=false;idle_=false;
     wakeUntil_=touchUntil_=lateUntil_=0;lateLevel_=0;lastBusyPermille_=0;windowBusyNs_=0;
     submits_=seenSubmits_=vsyncs_=windowVsyncs_=late_=seenLate_=underrunTotal_=seenUnderruns_=0;
-    lastSubmitNs_=lastVsyncNs_=lastWindow_=0;touchPrimed_=false;inputEvents_=inputSeen_=0;
+    lastSubmitNs_=lastVsyncNs_=lastWindow_=0;touchPrimed_=false;inputEvents_=inputSeen_=0;lastInputNs_=0;
     boostKhz_=0;boostUntilNs_=0;
     seenSeqno_=power->submittedSeqno();hookedSubmits_=0;
     nextStatus_=nextWatchdog_=0;residencyStart_=statusStart_=lastAccount_=0;statusBusyNs_=statusNs_=0;
@@ -218,8 +218,14 @@ void A830Dcvs::noteSubmit()
 
 void A830Dcvs::noteInput()
 {
-    __atomic_fetch_add(&inputEvents_,1u,__ATOMIC_RELEASE);
-    env_.wake(env_.context);
+    const uint64_t now=env_.nowNs(env_.context);
+    uint64_t prev=__atomic_load_n(&lastInputNs_,__ATOMIC_ACQUIRE);
+    while(now>prev && !__atomic_compare_exchange_n(&lastInputNs_,&prev,now,true,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {}
+    __atomic_fetch_add(&inputEvents_,1u,__ATOMIC_SEQ_CST);
+    /* Coalesce high-rate touch/trackpad reports while the GPU is active and touchBoost is already armed;
+     * Dekker SEQ_CST against touchUntil_=0 and phase_!=Active guarantees no lost wake at expiry or slumber. */
+    if(power_->phase()!=A830PowerActive || now>=__atomic_load_n(&touchUntil_,__ATOMIC_SEQ_CST))
+        env_.wake(env_.context);
 }
 
 void A830Dcvs::noteVsync()
@@ -344,12 +350,29 @@ uint64_t A830Dcvs::serviceTick(uint64_t now)
     if(power_->config().screenSlumber!=A830SlumberOff) {
         const bool off=(__atomic_load_n(&pagani_screen_state,__ATOMIC_ACQUIRE)&1u)!=0;
         /* The display back: its first frames get the touch boost (a GPU woken for them starts at that level and keeps it). */
-        if(!off && power_->screenOff())touchUntil_=now+ms(config_.touchHoldMs);
+        if(!off && power_->screenOff())
+            __atomic_store_n(&touchUntil_,now+ms(config_.touchHoldMs),__ATOMIC_RELEASE);
         power_->setScreenOff(off,now);
     }
     sampleTouch(now);
+    {
+        const uint64_t curTouch=__atomic_load_n(&touchUntil_,__ATOMIC_RELAXED);
+        if(curTouch && now>=curTouch) {
+            __atomic_store_n(&touchUntil_,0ull,__ATOMIC_SEQ_CST);
+            if(__atomic_load_n(&inputEvents_,__ATOMIC_SEQ_CST)!=inputSeen_)
+                sampleTouch(now,curTouch);
+        }
+    }
     /* 3. Slumber, pre-wake, IFPC switch. */
     uint64_t next=power_->tick(now);
+    if(power_->phase()!=A830PowerActive && __atomic_load_n(&inputEvents_,__ATOMIC_SEQ_CST)!=inputSeen_) {
+        haveSample_=false;
+        now=env_.nowNs(env_.context);
+        sampleTouch(now);
+        next=power_->tick(now);
+        if(power_->phase()==A830PowerActive)
+            now=env_.nowNs(env_.context);
+    }
     const bool active=power_->phase()==A830PowerActive;
     if(active) {
         /* A seqno written since the last look is a submission even without the adreno830_dcvs_submit() hook. */
@@ -418,11 +441,12 @@ uint64_t A830Dcvs::serviceTick(uint64_t now)
         if(windowNext<next)next=windowNext;
         if(nextDeadlineTrigger && nextDeadlineTrigger<next)next=nextDeadlineTrigger;
         if(deadlineBoostUntil_>now && deadlineBoostUntil_<next)next=deadlineBoostUntil_;
-#ifdef ADRENO830_MACOS
+#if defined(ADRENO830_MACOS) || defined(ADRENO830_HOST_TEST)
         /* Boosts end on time, not at the stretched idle window (up to 250 ms later). */
         const uint64_t boostEnd=__atomic_load_n(&boostUntilNs_,__ATOMIC_ACQUIRE);
         if(boostEnd>now && boostEnd<next)next=boostEnd;
-        if(touchUntil_>now && touchUntil_<next)next=touchUntil_;
+        const uint64_t touchEnd=__atomic_load_n(&touchUntil_,__ATOMIC_RELAXED);
+        if(touchEnd>now && touchEnd<next)next=touchEnd;
         if(wakeUntil_>now && wakeUntil_<next)next=wakeUntil_;
 #endif
     } else {
@@ -438,8 +462,11 @@ uint64_t A830Dcvs::serviceTick(uint64_t now)
         for(auto &entry:deadlines_)entry={};
         publishThermal(false);   /* no sensor read while asleep: the CPU governor sees no GPU limit */
         __atomic_store_n(&idle_,true,__ATOMIC_RELEASE);
+        __atomic_store_n(&touchUntil_,0ull,__ATOMIC_SEQ_CST);
         const uint8_t level=wanted(now);
         power_->setTarget(level,busOf(level));
+        if(power_->phase()==A830PowerActive && __atomic_load_n(&inputEvents_,__ATOMIC_SEQ_CST)!=inputSeen_)
+            env_.wake(env_.context);
 #ifndef ADRENO830_MACOS
         /* Asleep: look at the touch counter every window so the pre-wake hides the wake in the finger's movement (not while the
          * display is off under the screen rule: touches do not wake the GPU then, and the display's ticks wake this thread).
@@ -471,20 +498,31 @@ uint64_t A830Dcvs::serviceTick(uint64_t now)
     return next>now?next:now+ms(1);
 }
 
-void A830Dcvs::sampleTouch(uint64_t now)
+void A830Dcvs::sampleTouch(uint64_t now,uint64_t prevUntil)
 {
     const uint32_t touches=pagani_input_touch_events;
     const uint32_t inputs=__atomic_load_n(&inputEvents_,__ATOMIC_ACQUIRE);
-    bool fired=false;
+    bool touchesFired=false,fired=false;
+    uint64_t inputAt=now;
     if(!touchPrimed_) {touchSeen_=touches;touchPrimed_=true;}
-    else if(touches!=touchSeen_) {touchSeen_=touches;fired=true;}
-    if(inputs!=inputSeen_) {inputSeen_=inputs;fired=true;}
+    else if(touches!=touchSeen_) {touchSeen_=touches;touchesFired=fired=true;}
+    if(inputs!=inputSeen_) {
+        inputSeen_=inputs;
+        const uint64_t recorded=__atomic_load_n(&lastInputNs_,__ATOMIC_ACQUIRE);
+        if(!touchesFired && recorded && recorded<now)inputAt=recorded;
+        fired=true;
+    }
     if(!fired)return;
     /* The screen rule: touches on the dark display neither boost nor pre-wake (A830PowerState::noteTouch ignores them too). */
     if(power_->config().screenSlumber!=A830SlumberOff && power_->screenOff())return;
     ++stats_.touches;
-    if(now>=touchUntil_)++stats_.touchBoosts;
-    touchUntil_=now+ms(config_.touchHoldMs);   /* held until 300 ms after the last touch */
+    const uint64_t curUntil=__atomic_load_n(&touchUntil_,__ATOMIC_RELAXED);
+    const uint64_t effectivePrev=prevUntil?prevUntil:curUntil;
+    const uint64_t until=inputAt+ms(config_.touchHoldMs);
+    if(until>now) {
+        if(inputAt>=effectivePrev)++stats_.touchBoosts;
+        if(until>curUntil)__atomic_store_n(&touchUntil_,until,__ATOMIC_RELEASE);   /* held until 300 ms after the last touch */
+    }
     power_->noteTouch();
 }
 
@@ -710,7 +748,7 @@ uint8_t A830Dcvs::wantedLevel(uint64_t now,bool includeWake) const
     if(!config_.governor)return fixedLevel();
     uint8_t level=policy_;
     if(includeWake && now<wakeUntil_)level=max8(level,levelAtLeast(config_.wakeBoostKhz));
-    if(now<touchUntil_)level=max8(level,levelAtLeast(config_.touchBoostKhz));
+    if(now<__atomic_load_n(&touchUntil_,__ATOMIC_RELAXED))level=max8(level,levelAtLeast(config_.touchBoostKhz));
     if(now<lateUntil_)level=max8(level,lateLevel_);
     if(deadlineBoostActive(now))level=max8(level,deadlineBoostLevel_);
     if(now<__atomic_load_n(&boostUntilNs_,__ATOMIC_ACQUIRE))level=max8(level,levelAtLeast(__atomic_load_n(&boostKhz_,__ATOMIC_ACQUIRE)));

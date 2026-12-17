@@ -518,6 +518,138 @@ static void testInputPrewakeAndBoost()
     adreno830_dcvs_set_ceiling(0);
 }
 
+static void testInputWakeCoalescing()
+{
+    constexpr uint64_t Ms=1000000ull;
+    resetAll();
+    A830PowerState power;A830Recovery recovery;A830Dcvs dcvs;
+    gQueuePower=&power;
+    A830PowerConfig pc;
+    pc.slumber=A830SlumberFull;pc.idleMs=500;pc.touchPrewake=true;
+    CHECK(power.init(pc,gIo,gPowerEnv,gPowerOps)==kIOReturnSuccess);
+    CHECK(recovery.init(A830RecoveryConfig{},gIo,gPowerEnv,gPowerOps,gRecoveryOps,&power)==kIOReturnSuccess);
+    power.start(1,2);
+    A830DcvsConfig c;
+    c.acd=true;c.sustainKhz=0;c.initialLevel=1;c.initialBus=2;
+    c.wakeBoostKhz=660000;c.wakeBoostMs=80;c.touchBoostKhz=734000;c.touchHoldMs=300;
+    c.idleWindowMs=250;
+    static const A830DcvsTable table={bins[2],uint8_t(counts[2]),kDdr,12};
+    static const Sm8750TsensIo sensors={nullptr,tsens};
+    temperature=450;
+    CHECK(dcvs.init(c,table,gIo,gPowerEnv,gDcvsOps,&power,&recovery,&sensors)==kIOReturnSuccess);
+    CHECK(dcvs.start()==kIOReturnSuccess);
+    // Enter idle at floor so idleWindowMs = 250 ms is active.
+    for(unsigned i=0;i<10;++i) {
+        gEnv.now+=16*Ms;
+        dcvs.serviceTick(gEnv.now);
+    }
+    CHECK(dcvs.isIdle() && dcvs.level()==1);
+
+    // 1. First touch-down wakes DCVS immediately (+1 wake) and votes 734 MHz.
+    const uint64_t t0=gEnv.now;
+    const uint32_t wakes0=gEnv.wakes;
+    sm8750_gpu_input_boost();
+    CHECK(gEnv.wakes==wakes0+1);
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.khz(dcvs.level())==734000 && dcvs.stats().touchBoosts==1);
+
+    // 2. 24 subsequent 240 Hz touch frames while active & boosted coalesce with 0 extra DCVS thread wakes.
+    const uint32_t wakesBoosted=gEnv.wakes;
+    for(unsigned i=1;i<=24;++i) {
+        gEnv.now=t0+uint64_t(i)*4*Ms;
+        sm8750_gpu_input_boost();
+    }
+    CHECK(gEnv.wakes==wakesBoosted);
+
+    // 3. Input right before expiry (t0 + 290 ms) keeps boost continuous across t0 + 300 ms without
+    //    double-counting touchBoosts, and expires at exact lastInput + 300 ms (t0 + 590 ms), not
+    //    over-extended by a 250 ms idle window.
+    gEnv.now=t0+290*Ms;
+    sm8750_gpu_input_boost();
+    CHECK(gEnv.wakes==wakesBoosted);
+    gEnv.now=t0+300*Ms;
+    uint64_t next=dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.khz(dcvs.level())==734000 && dcvs.stats().touchBoosts==1);
+    // Idle window wakes at t0 + 550 ms -> next must clamp to exact expiry t0 + 590 ms.
+    gEnv.now=t0+550*Ms;
+    next=dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.khz(dcvs.level())==734000 && next==t0+590*Ms);
+    gEnv.now=t0+590*Ms;
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.level()==1 && dcvs.stats().touchBoosts==1);
+
+    // 4. Next touch after expiry wakes DCVS immediately (+1 wake) and starts a new boost.
+    gEnv.now=t0+595*Ms;
+    sm8750_gpu_input_boost();
+    CHECK(gEnv.wakes==wakesBoosted+1);
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.khz(dcvs.level())==734000 && dcvs.stats().touchBoosts==2);
+
+    // 5. Same-tick post-slumber re-wake + counter-reset safety: inject sm8750_gpu_input_boost() inside
+    //    cxPowerOff while resetting XOCLK_0 busyTicks to 0; touch re-wakes GPU in the same tick and
+    //    haveSample_=false prevents unsigned underflow in the subsequent window().
+    gEnv.now=t0+900*Ms;
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.level()==1);
+    // Advance busyTicks above 0 so a missing haveSample_=false after counter reset would underflow.
+    gEnv.now+=16*Ms;
+    gHw.busyTicks+=uint64_t(A830_XO_HZ)*8/1000;
+    dcvs.serviceTick(gEnv.now);
+    bool injected=false;
+    gOps.during=[&](const std::string &op) {
+        if(!injected && op=="cxPowerOff") {
+            injected=true;
+            gHw.busyTicks=0;   // GMU power collapse resets XOCLK_0 busy counter
+            sm8750_gpu_input_boost();
+        }
+    };
+    gEnv.now+=600*Ms;
+    dcvs.serviceTick(gEnv.now);
+    gOps.during=nullptr;
+    CHECK(injected);
+    CHECK(power.phase()==A830PowerActive && dcvs.khz(dcvs.level())==734000);
+    // Subsequent active window after re-wake with 0 busy ticks must read 0% busy (no unsigned underflow).
+    gEnv.now+=16*Ms;
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.policyLevel()==1);
+
+    // 6. Stale delayed input (older than touchHoldMs) and touchHoldMs == 0 neither arm boost nor increment touchBoosts.
+    gEnv.now+=400*Ms;
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.level()==1);
+    const uint32_t boostsBeforeStale=dcvs.stats().touchBoosts;
+    sm8750_gpu_input_boost();
+    gEnv.now+=350*Ms;   // > 300 ms touchHoldMs before serviceTick runs
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.level()==1 && dcvs.stats().touchBoosts==boostsBeforeStale);
+
+    c.touchHoldMs=0;
+    initBin2(power,recovery,dcvs,c);
+    dcvs.serviceTick(gEnv.now);
+    sm8750_gpu_input_boost();
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.level()==1 && dcvs.stats().touchBoosts==0);
+
+    // 7. Entering !active (suspend) while touchUntil_ > now clears touchUntil_ so a direct resume(true)
+    //    followed by noteInput() wakes DCVS immediately instead of coalescing behind an unscheduled deadline.
+    c.touchHoldMs=300;
+    initBin2(power,recovery,dcvs,c);
+    dcvs.serviceTick(gEnv.now);
+    sm8750_gpu_input_boost();
+    dcvs.serviceTick(gEnv.now);
+    CHECK(dcvs.khz(dcvs.level())==734000);
+    A830PowerState::SuspendInfo suspInfo{};
+    CHECK(power.suspend(&suspInfo)==kIOReturnSuccess && power.phase()==A830PowerSlumber);
+    dcvs.serviceTick(gEnv.now);   // !active branch clears touchUntil_
+    uint32_t wakeUs=0;
+    CHECK(power.resume(true,&wakeUs)==kIOReturnSuccess && power.phase()==A830PowerActive);
+    CHECK(power.votedLevel()==1);   // cleared touchUntil_ must not leave a ghost 734 MHz wake target
+    const uint32_t wakesAfterResume=gEnv.wakes;
+    gEnv.now+=10*Ms;
+    sm8750_gpu_input_boost();
+    CHECK(gEnv.wakes==wakesAfterResume+1);
+}
+
 int main()
 {
     testOppMaxPublication();
@@ -530,7 +662,8 @@ int main()
     testIdleExitWindow();
     testHangcheckAlignment();
     testInputPrewakeAndBoost();
+    testInputWakeCoalescing();
     std::printf("PASS: six fused tables to their tops (1100 MHz on bin 2), 342 MHz without ACD, no thermal decision of the DCVS's own, "
                 "refused and unanswered votes, idle and suspend failures, slumber after a failure, deadline boost, idle-exit window, "
-                "hangcheck, input pre-wake and boost\n");
+                "hangcheck, input pre-wake, boost, and wake coalescing\n");
 }

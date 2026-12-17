@@ -202,7 +202,7 @@ private:
     void updateWakeTargets();
     void sampleThermal();   /* the GPU sensors for the status rows and adreno830_thermal_state() */
     void publishThermal(bool active);   /* the word adreno830_thermal_state() reads */
-    void sampleTouch(uint64_t now);
+    void sampleTouch(uint64_t now,uint64_t prevUntil=0);
     void checkDeadlineBoost(uint64_t now,uint64_t *nextTrigger);
     void periodic(uint64_t now);
     bool readBusy(uint64_t *ticks);
@@ -245,6 +245,7 @@ private:
     uint64_t lastSubmitNs_=0,lastVsyncNs_=0,lastWindow_=0;
     uint32_t seenSeqno_=0,hookedSubmits_=0;   /* ring seqno seen, hook count at that time (submissions without the hook) */
     uint32_t touchSeen_=0,inputEvents_=0,inputSeen_=0,parked_=0;
+    uint64_t lastInputNs_=0;
     bool touchPrimed_=false;
 #ifdef ADRENO830_MACOS
     uint8_t externalCeiling_=0;         /* UniXNU-piano: the level of adreno830_dcvs_set_ceiling's kHz, 0 = none */
