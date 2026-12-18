@@ -36,6 +36,7 @@
 #include "TouchScreenHid.h"
 #include "TouchNative.h"
 #include "TouchInject.h"
+#include "TouchSpiTiming.h"
 #include "StylusHid.h"
 
 using namespace erhai;
@@ -305,10 +306,24 @@ class ErhaiTouchHID : public IOService {
     }
     IOReturn requestRotation(uint64_t degrees);
     // Mode 0: bound both clock phases independently via inline cntvct_el0 (+1 tick guarantees >= halfCycleNs).
-    static constexpr unsigned halfCycleNs = (500000000u + spiMaxHz - 1) / spiMaxHz;
     static inline uint64_t readCntvct() {
         uint64_t v;
-        __asm__ volatile("isb\n mrs %0, cntvct_el0" : "=r"(v));
+        __asm__ volatile("isb\n mrs %0, cntvct_el0" : "=r"(v) :: "memory");
+        return v;
+    }
+    // ARM DDI 0487 B2.3.4 / B2.7.2 / D11.2.2: Device-nGnRnE orders LDR MISO behind STR CLK, and
+    // a control dependency on the loaded value followed by ISB orders MRS CNTVCT_EL0 strictly
+    // after the load completes without a separate DSB SY.
+    static inline uint64_t readCntvctAfter(uint32_t dep) {
+        uint64_t v;
+        __asm__ volatile(
+            "cbz %w1, 1f\n"
+            "1:\n"
+            "isb\n"
+            "mrs %0, cntvct_el0"
+            : "=&r"(v)
+            : "r"(dep)
+            : "memory");
         return v;
     }
     void waitHalfCycle() const {
@@ -316,6 +331,19 @@ class ErhaiTouchHID : public IOService {
         const uint64_t start = readCntvct();
         while (readCntvct() - start < halfCycleTicks) {}
     }
+    void waitHalfCycleAfterLoad(uint32_t dep) const {
+        const uint64_t start = readCntvctAfter(dep);
+        while (readCntvct() - start < halfCycleTicks) {}
+    }
+    struct FastSpiOps {
+        ErhaiTouchHID *self;
+        void setMosi(bool high) const { self->bus[mosi-miso].setRaw(high); }
+        void setClk(bool high) const { self->bus[clk-miso].setRaw(high); }
+        uint32_t readMiso() const { return self->bus[0].regs[1]; }
+        void paceLow() const { self->waitHalfCycle(); }
+        void paceHigh() const { self->waitHalfCycle(); }
+        void paceHighAfterLoad(uint32_t dep) const { self->waitHalfCycleAfterLoad(dep); }
+    };
     void begin() { bus[cs-miso].set(false); IODelay(2); }
     void end() { waitHalfCycle(); bus[cs-miso].set(true); IODelay(2); }
 
@@ -345,12 +373,23 @@ class ErhaiTouchHID : public IOService {
         return rx;
     }
     void selectPage(uint32_t address) {
-        begin(); byte(0xff); byte(address >> 15); byte(address >> 7); end();
+        begin();
+        FastSpiOps ops{this};
+        bool mosiHigh = true;
+        bus[mosi-miso].setRaw(true);
+        spiWriteByte(ops, 0xff, mosiHigh);
+        spiWriteByte(ops, uint8_t(address >> 15), mosiHigh);
+        spiWriteByte(ops, uint8_t(address >> 7), mosiHigh);
+        end();
     }
     void write(uint32_t addr, const uint8_t *data, unsigned size) {
         selectPage(addr);
-        begin(); byte(0x80 | (addr & 0x7f));
-        for (unsigned n = 0; n < size; ++n) byte(data[n]);
+        begin();
+        FastSpiOps ops{this};
+        bool mosiHigh = true;
+        bus[mosi-miso].setRaw(true);
+        spiWriteByte(ops, uint8_t(0x80u | (addr & 0x7fu)), mosiHigh);
+        for (unsigned n = 0; n < size; ++n) spiWriteByte(ops, data[n], mosiHigh);
         end();
     }
     void word(uint32_t addr, uint32_t value, unsigned size = 1) {
@@ -360,8 +399,14 @@ class ErhaiTouchHID : public IOService {
     }
     void read(uint32_t addr, uint8_t *data, unsigned size) {
         selectPage(addr);
-        begin(); byte(addr & 0x7f); byte(0);
-        for (unsigned n = 0; n < size; ++n) data[n] = byte(0);
+        begin();
+        FastSpiOps ops{this};
+        bool mosiHigh = false;
+        bus[mosi-miso].setRaw(false);
+        spiWriteByte(ops, uint8_t(addr & 0x7fu), mosiHigh);
+        spiWriteByte(ops, 0u, mosiHigh);
+        waitHalfCycle();
+        for (unsigned n = 0; n < size; ++n) data[n] = spiReadByte(ops);
         end();
     }
     static bool readFailed(const char *stage, const uint8_t *data, size_t length) {
@@ -1175,7 +1220,7 @@ bool ErhaiTouchHID::start(IOService *provider) {
     injectEnabled = bootArgU32("erhai-touch-inject", 0) != 0;
     uint64_t cntfrq = 0;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(cntfrq));
-    halfCycleTicks = cntfrq ? (cntfrq * halfCycleNs + 999999999ULL) / 1000000000ULL + 1 : 2;
+    halfCycleTicks = spiHalfCycleTicks(cntfrq, spiMaxHz);
     screenReportBuf = IOBufferMemoryDescriptor::withCapacity(kScreenReportBytes, kIODirectionNone);
     if (screenReportBuf) screenReportBuf->setLength(kScreenReportBytes);
     penReportBuf = IOBufferMemoryDescriptor::withCapacity(sizeof(penReport), kIODirectionNone);
