@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // The composed location-9 white-point matrix (True Tone and Night Shift) and independent brightness correction on 27.3.
-// This opt-in path applies macOS's matrix directly and restores the captured base PCC on identity.
+// This opt-in path encodes macOS's linear-light matrix into gamma-2.2 PCC space via DpuPcc.h::encode() and restores the
+// captured base PCC on identity.
 #pragma once
 #include "DpuPcc.h"
 
@@ -40,8 +41,10 @@ class NightShift {
 
   Matrix corrected(const Matrix &base = identity()) const
   {
+    // Encode the linear-light location-9 matrix into gamma-2.2 PCC space before composing with the encoded hardware base.
+    const Matrix encoded = encode(matrix_);
     // Each dot product has three terms with two inputs bounded by 4. Clamp to the PCC range after applying the gain.
-    Matrix m = multiply(base, matrix_, 48 * kOne);
+    Matrix m = multiply(base, encoded, 48 * kOne);
     for (auto &row : m.m)
       for (int32_t &q : row) {
         const int64_t scaled = int64_t(q) * correction_;
