@@ -81,10 +81,12 @@ uint64_t hostTime(const Device *, uint64_t timestamp) {
     return kernel::page()->clock_zero + GpuTicksToNs(timestamp) * host.denom / host.numer;
 }
 
+uint64_t nanoseconds(uint64_t timestamp) { return timestamp == UINT64_MAX ? timestamp : GpuTicksToNs(timestamp); }
+
 uint64_t gpuTime(const Device *, uint64_t hostTime) {
     mach_timebase_info_data_t host;
     mach_timebase_info(&host);
-    return GpuNsToTicks((hostTime - kernel::page()->clock_zero) * host.numer / host.denom);
+    return (hostTime - kernel::page()->clock_zero) * host.numer / host.denom;
 }
 
 bool lost(const Device *) { return kernel::lost(); }

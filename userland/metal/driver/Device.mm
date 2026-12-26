@@ -355,7 +355,7 @@ void startThread(const char *name, std::function<void()> run) {
     return heap;
 }
 - (NSUInteger)sizeOfCounterHeapEntry:(MTL4CounterHeapType)type { return sizeof(MTL4TimestampHeapEntry); }
-- (uint64_t)queryTimestampFrequency { return adreno::timestampsPerSecond; }
+- (uint64_t)queryTimestampFrequency { return NSEC_PER_SEC; }
 
 #define NOT_SUPPORTED(WHAT, ...)                                                                                                      \
     - (id)__VA_ARGS__ error:(NSError **)error REFUSAL {                                                                               \

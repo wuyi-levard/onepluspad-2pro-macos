@@ -39,8 +39,8 @@ struct GpuPage {
     uint64_t slots[GpuPageSlots];                    /* release-stored before anyone is woken */
 };
 /* The GPU's counter runs at 19.2 MHz and mach_absolute_time at its own rate, 24 MHz here: mach_timebase_info. */
-static inline uint64_t GpuTicksToNs(uint64_t ticks) { return ticks * 625 / 12; }
-static inline uint64_t GpuNsToTicks(uint64_t ns) { return ns * 12 / 625; }
+enum { GpuClockTicks = 12, GpuClockNs = 625 };       /* so many ticks take so many nanoseconds */
+static inline uint64_t GpuTicksToNs(uint64_t ticks) { return ticks * GpuClockNs / GpuClockTicks; }
 struct GpuInfo {
     uint32_t chip_id, flags;                         /* GpuInfoCached */
     uint64_t page;                                   /* GpuPage in the caller's address space */

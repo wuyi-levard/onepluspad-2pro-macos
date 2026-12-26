@@ -20,7 +20,7 @@ unsigned calls[GpuMethodCount];
 uint64_t budget = UINT64_MAX;
 bool refuseSubmit;
 
-alignas(GpuPageBytes) static GpuPage page;
+alignas(GpuPageBytes) GpuPage page;
 static std::mutex mutex;
 static std::condition_variable changed;
 static std::map<uint64_t, Bo> bos;                     // by address

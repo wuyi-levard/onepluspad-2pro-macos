@@ -22,6 +22,7 @@ struct Job {
     bool done;
 };
 
+extern GpuPage page;
 extern std::vector<Job> jobs;
 extern unsigned calls[GpuMethodCount];
 extern uint64_t budget;                                // bytes; BoCreate fails beyond it

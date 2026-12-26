@@ -5,6 +5,7 @@
 #include <iterator>
 #include "../shader_abi.h"
 #include "coded_rows.h"
+#include "gpu_abi.h"
 #include "tu_clear_blit.h"
 #include "tu_device.h"
 #include "tu_shader.h"
@@ -124,6 +125,16 @@ void copy(const Rows &rows) {
     nir_store_global(rows.b, nir_load_global(rows.b, 1, 32, from, .align_mul = 4), to, .align_mul = 4);
 }
 
+void nanoseconds(const Rows &rows) {
+    nir_builder *b = rows.b;
+    nir_def *from = rows.texel(offsetof(adreno::CopiedRows, from), offsetof(adreno::CopiedRows, bytesPerRowFrom), 8);
+    nir_def *to = rows.texel(offsetof(adreno::CopiedRows, to), offsetof(adreno::CopiedRows, bytesPerRowTo), 8);
+    nir_def *ticks = nir_pack_64_2x32(b, nir_load_global(b, 2, 32, from, .align_mul = 8));
+    nir_def *time = nir_udiv_imm(b, nir_imul_imm(b, ticks, GpuClockNs), GpuClockTicks);
+    time = nir_bcsel(b, nir_ieq_imm(b, ticks, UINT64_MAX), ticks, time);
+    nir_store_global(b, nir_unpack_64_2x32(b, time), to, .align_mul = 4);       // Metal's minConstantBufferAlignmentBytes
+}
+
 nir_shader *conversion(const nir_shader_compiler_options *options, void (*convert)(const Rows &)) {
     nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, options, "conversion");
     b.shader->info.workgroup_size[0] = b.shader->info.workgroup_size[1] = adreno::conversionThreads;
@@ -201,7 +212,7 @@ int main() {
         printf("{tu_builtin_shader_%u, %zu},\n", i, sizes[i]);
     printf("};\n");
 
-    void (*const conversions[])(const Rows &) = {decode, encode, copy};          // by adreno::Conversion
+    void (*const conversions[])(const Rows &) = {decode, encode, copy, nanoseconds};  // by adreno::Conversion
     size_t bytes[std::size(conversions)];
     for (unsigned i = 0; i < std::size(conversions); i++)
         if (!(bytes[i] = printConversion(compiler, i, conversions[i])))

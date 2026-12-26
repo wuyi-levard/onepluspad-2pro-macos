@@ -127,8 +127,9 @@ struct Scratch { void *contents; uint64_t address; };
 void draw(VkCommandBuffer, uint64_t commands, uint32_t stride, uint64_t range, const Scratch &);
 
 // Fills the texture of the CodedRows at the address ROWS from their codes, or stores its colours there as codes; or copies CopiedRows of
-// WIDTH words. The command buffer has another compute pipeline and other push constants afterwards.
-enum class Conversion : uint8_t { Decode, Encode, Copy };
+// WIDTH words; or writes the nanoseconds of WIDTH timestamps, as nanoseconds() has them, from and to where CopiedRows says. The command
+// buffer has another compute pipeline and other push constants afterwards.
+enum class Conversion : uint8_t { Decode, Encode, Copy, Nanoseconds };
 bool canConvert(Device *);                             // before convert; false when there is no memory for its pipelines
 void convert(Device *, VkCommandBuffer, Conversion, uint64_t rows, uint32_t width, uint32_t height);
 
@@ -161,8 +162,8 @@ bool wait(Device *, const Event *, uint64_t value, uint64_t deadline);  // the s
 constexpr size_t mostWaitPoints = 255;                 // that one call to the kernel can name
 bool waitAny(Device *, std::span<const EventPoint>);   // sleeps at once, until one is reached; false when the GPU is lost
 uint64_t hostTime(const Device *, uint64_t timestamp);                  // as mach_absolute_time
-uint64_t gpuTime(const Device *, uint64_t hostTime);                    // the timestamp of then
-constexpr uint64_t timestampsPerSecond = 19200000;
+uint64_t nanoseconds(uint64_t timestamp);              // since the GPU's counter was 0; all ones stay so, for a timestamp there is none of
+uint64_t gpuTime(const Device *, uint64_t hostTime);                    // the nanoseconds of then
 bool lost(const Device *);
 
 // ---- windows of OpenGL, which the window server's library opens in this process: GpuWindow in gpu_abi.h

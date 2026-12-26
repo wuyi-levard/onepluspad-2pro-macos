@@ -1049,7 +1049,7 @@ static void theShaderSeesTheThreadgroup(Queue *queue) {
 static void conversionsCoverEveryTexel(Queue *queue) {
     CHECK(canConvert(device) && canConvert(device));
     const Allocation rows = allocation(sizeof(CodedRows));
-    for (Conversion conversion : {Conversion::Decode, Conversion::Encode, Conversion::Copy}) {
+    for (Conversion conversion : {Conversion::Decode, Conversion::Encode, Conversion::Copy, Conversion::Nanoseconds}) {
         VkCommandBuffer buffer = commands();
         convert(device, buffer, conversion, rows.address, 37, 5);
         CHECK(run(queue, buffer));
@@ -1272,6 +1272,11 @@ int main(int, char **arguments) {
     CHECK(device && open(1) == device && !lost(device));
     CHECK(device->limits.workingSetBytes == 8ull << 30 && device->limits.cachedMemory);
     CHECK(hostTime(device, 0) == 5000 && hostTime(device, 19200000) == 24005000);    // a second of both
+    CHECK(gpuTime(device, 5000) == 0 && gpuTime(device, 24005000) == 1000000000 && nanoseconds(19200000) == 1000000000);
+    CHECK(nanoseconds(0) == 0 && nanoseconds(UINT64_MAX) == UINT64_MAX);
+    fake::page.clock_zero = -24000000;                 // the GPU's counter began a second before the CPU's
+    CHECK(hostTime(device, 38400000) == 24000000 && gpuTime(device, 24000000) == nanoseconds(38400000));
+    fake::page.clock_zero = 5000;
     std::vector<uint8_t> broken = code("kernel");
     broken.resize(broken.size() / 2);
     CHECK(!loadShader(device, broken));
