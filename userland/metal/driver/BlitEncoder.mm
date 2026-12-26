@@ -14,13 +14,16 @@ constexpr Units blitUnits = bit(UnitTransfer) | bit(UnitCompute);         // whi
 
 @implementation AdrenoBlitEncoder {
     Recording *_recording;
+    PassSamples _samples;
     Copies _copies;                                    // up to date
     std::unique_ptr<Transfers> _transfers;
 }
 
-- (instancetype)initWithCommandBuffer:(AdrenoCommandBuffer *)commandBuffer {
+- (instancetype)initWithCommandBuffer:(AdrenoCommandBuffer *)commandBuffer samples:(PassSamples)samples {
     if (!(self = [super initWithCommandBuffer:commandBuffer])) return nil;
     _recording = commandBuffer->_recording.get();
+    _samples = std::move(samples);
+    _samples.start(*_recording);
     _transfers = std::make_unique<Transfers>(*_recording, _copies, true);
     _recording->hazards.beginEncoder();
     return self;
@@ -31,6 +34,7 @@ constexpr Units blitUnits = bit(UnitTransfer) | bit(UnitCompute);         // whi
 
 - (void)endEncoding {
     _copies.writeBack(*_recording);
+    _samples.end(*_recording);
     [super endEncoding];
 }
 
@@ -53,6 +57,13 @@ constexpr Units blitUnits = bit(UnitTransfer) | bit(UnitCompute);         // whi
     if (options != MTLBlitOptionNone) return [self refuse:_cmd];
     [self copyFromTexture:source sourceSlice:sourceSlice sourceLevel:sourceLevel sourceOrigin:sourceOrigin sourceSize:size
                 toTexture:destination destinationSlice:destinationSlice destinationLevel:destinationLevel destinationOrigin:destinationOrigin];
+}
+
+- (void)resolveCounters:(id<MTLCounterSampleBuffer>)buffer
+                inRange:(NSRange)range
+      destinationBuffer:(id<MTLBuffer>)destination
+      destinationOffset:(NSUInteger)offset {
+    if (!_transfers->resolve((AdrenoCounterSampleBuffer *)buffer, range, (AdrenoBuffer *)destination, offset)) [self refuse:_cmd];
 }
 
 // ---- order
@@ -80,8 +91,6 @@ REFUSED(fillTexture:(id<MTLTexture>)texture level:(NSUInteger)level slice:(NSUIn
 REFUSED(fillTexture:(id<MTLTexture>)texture level:(NSUInteger)level slice:(NSUInteger)slice region:(MTLRegion)region color:(MTLClearColor)color
         pixelFormat:(MTLPixelFormat)format)
 REFUSED(sampleCountersInBuffer:(id<MTLCounterSampleBuffer>)buffer atSampleIndex:(NSUInteger)index withBarrier:(BOOL)barrier)
-REFUSED(resolveCounters:(id<MTLCounterSampleBuffer>)buffer inRange:(NSRange)range destinationBuffer:(id<MTLBuffer>)destination
-      destinationOffset:(NSUInteger)offset)
 REFUSED(copyFromTensor:(id)source sourceSlice:(MTLTensorSlice)sourceSlice toTensor:(id)destination destinationSlice:(MTLTensorSlice)destinationSlice)
 
 @end

@@ -6,7 +6,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class AdrenoIndirectCommands;
+@class AdrenoCounterSampleBuffer, AdrenoIndirectCommands;
 
 class Transfers {
 public:
@@ -35,6 +35,7 @@ public:
     bool copy(AdrenoTexture *source, AdrenoTexture *destination);           // as many levels as they have in common
     bool reset(AdrenoIndirectCommands *commands, NSRange range);
     bool copy(AdrenoIndirectCommands *source, NSRange range, AdrenoIndirectCommands *destination, NSUInteger index);
+    bool resolve(AdrenoCounterSampleBuffer *samples, NSRange range, AdrenoBuffer *destination, NSUInteger offset);
 
 private:
     void refresh(AdrenoResource *_Nullable resource, bool written);

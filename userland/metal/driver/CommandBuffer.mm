@@ -63,15 +63,19 @@
 
 // ---- encoders
 
-- (id<MTLBlitCommandEncoder>)blitCommandEncoder { return [[AdrenoBlitEncoder alloc] initWithCommandBuffer:self]; }
-- (id<MTLBlitCommandEncoder>)blitCommandEncoderWithDescriptor:(MTLBlitPassDescriptor *)descriptor { return self.blitCommandEncoder; }
+- (id<MTLBlitCommandEncoder>)blitCommandEncoder { return [[AdrenoBlitEncoder alloc] initWithCommandBuffer:self samples:PassSamples()]; }
+- (id<MTLBlitCommandEncoder>)blitCommandEncoderWithDescriptor:(MTLBlitPassDescriptor *)descriptor {
+    return [[AdrenoBlitEncoder alloc] initWithCommandBuffer:self samples:PassSamples(*_recording, descriptor)];
+}
 
 - (id<MTLComputeCommandEncoder>)computeCommandEncoderWithDispatchType:(MTLDispatchType)type {
-    return [[AdrenoComputeEncoder alloc] initWithCommandBuffer:self dispatchType:type];
+    return [[AdrenoComputeEncoder alloc] initWithCommandBuffer:self dispatchType:type samples:PassSamples()];
 }
 - (id<MTLComputeCommandEncoder>)computeCommandEncoder { return [self computeCommandEncoderWithDispatchType:MTLDispatchTypeSerial]; }
 - (id<MTLComputeCommandEncoder>)computeCommandEncoderWithDescriptor:(MTLComputePassDescriptor *)descriptor {
-    return [self computeCommandEncoderWithDispatchType:descriptor.dispatchType];
+    return [[AdrenoComputeEncoder alloc] initWithCommandBuffer:self
+                                                  dispatchType:descriptor.dispatchType
+                                                       samples:PassSamples(*_recording, descriptor)];
 }
 
 - (id<MTLRenderCommandEncoder>)renderCommandEncoderWithDescriptor:(MTLRenderPassDescriptor *)descriptor {

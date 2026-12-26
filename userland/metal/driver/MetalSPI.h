@@ -133,6 +133,26 @@ typedef struct {
 - (nullable instancetype)initWithCommandBuffer:(id<MTLCommandBuffer>)commandBuffer renderPassDescriptor:(MTLRenderPassDescriptor *)descriptor;
 @end
 
+// ---- counters
+
+@interface MTLCounterInternal : NSObject <MTLCounter>
+- (nullable instancetype)initWithName:(NSString *)name description:(NSString *)description;
+@end
+@interface MTLCounterSetInternal : NSObject <MTLCounterSet>
+- (nullable instancetype)initWithName:(NSString *)name description:(NSString *)description counters:(NSArray<id<MTLCounter>> *)counters;
+@end
+
+// Null where nothing was set; the subscript would make an attachment there, for every pass.
+@interface MTLBlitPassSampleBufferAttachmentDescriptorArray (SPI)
+- (nullable MTLBlitPassSampleBufferAttachmentDescriptor *)_descriptorAtIndex:(NSUInteger)index;
+@end
+@interface MTLComputePassSampleBufferAttachmentDescriptorArray (SPI)
+- (nullable MTLComputePassSampleBufferAttachmentDescriptor *)_descriptorAtIndex:(NSUInteger)index;
+@end
+@interface MTLRenderPassSampleBufferAttachmentDescriptorArray (SPI)
+- (nullable MTLRenderPassSampleBufferAttachmentDescriptor *)_descriptorAtIndex:(NSUInteger)index;
+@end
+
 // ---- resources
 
 @interface _MTLResource : _MTLObjectWithLabel <MTLResource>

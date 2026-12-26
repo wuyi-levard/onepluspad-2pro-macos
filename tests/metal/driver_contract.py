@@ -37,6 +37,7 @@ OBJECTS = {
     'AdrenoArgumentEncoder': ('_MTLIndirectArgumentEncoder', 'MTLArgumentEncoder'),
     'AdrenoEvent': ('_MTLObjectWithLabel', 'MTLSharedEventSPI'),
     'AdrenoFence': ('_MTLFence', 'MTLFenceSPI'),
+    'AdrenoCounterSampleBuffer': ('_MTLObjectWithLabel', 'MTLCounterSampleBuffer'),
     'AdrenoResidencySet': ('_MTLObjectWithLabel', 'MTLResidencySetSPI'),
     'AdrenoIndirectCommands': ('_MTLResource', 'MTLIndirectCommandBufferSPI'),
     # Their SPI reads a command back, which only debuggers do.
@@ -108,6 +109,12 @@ UNANSWERED = {
 UNNAMED = {
     'AdrenoQueue4': 'commitBlock:',
     'AdrenoCommandBuffer4': 'encodeSignalEvent:value: encodeWaitForEvent:value: encodeWaitForEvent:value:timeout:',
+}
+# What the driver sends to objects of the system's own classes that no header has.
+SENT = {
+    'MTLCounterInternal': 'initWithName:description:',
+    'MTLCounterSetInternal': 'initWithName:description:counters:',
+    **dict.fromkeys((f'MTL{kind}PassSampleBufferAttachmentDescriptorArrayInternal' for kind in ('Blit', 'Compute', 'Render')), '_descriptorAtIndex:'),
 }
 PARENTS = dict.fromkeys(('AdrenoBuffer', 'AdrenoTexture', 'AdrenoIndirectCommands'), 'AdrenoResource')
 SUBCLASSES = {'AdrenoCompiler': 'MTLCompiler'}
@@ -220,6 +227,10 @@ def encodings(contract, image):
     return problems
 
 
+def sent(contract):
+    return [f'the system has no -[{owner} {selector}]' for owner, selector in SENT.items() if selector not in contract.base_methods(owner)]
+
+
 def imports(cache, image):
     dump = subprocess.run(['llvm-nm', '-m', '--undefined-only', str(image)], check=True, capture_output=True, text=True).stdout
     libraries = subprocess.run(['llvm-objdump', '--macho', '--dylibs-used', str(image)], check=True, capture_output=True, text=True).stdout
@@ -236,7 +247,7 @@ def main():
         raise SystemExit(__doc__)
     cache, image = SharedCache(arguments[0]), Path(arguments[1])
     contract = Contract(cache)
-    problems = coverage(contract, driver_methods(image), '--list' in sys.argv) + encodings(contract, image) + imports(cache, image)
+    problems = coverage(contract, driver_methods(image), '--list' in sys.argv) + encodings(contract, image) + sent(contract) + imports(cache, image)
     for problem in problems:
         print(problem, file=sys.stderr)
     return bool(problems)

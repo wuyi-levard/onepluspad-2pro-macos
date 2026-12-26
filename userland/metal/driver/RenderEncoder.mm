@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #import "RenderEncoder.h"
+#import "CounterSamples.h"
 #import "Draws.h"
 #import "Events.h"
 #import "Heap.h"
@@ -21,6 +22,7 @@ adreno::Memory memoryOf(AdrenoBuffer *buffer, NSUInteger offset) {
 
 @implementation AdrenoRenderEncoder {
     Recording *_recording;
+    PassSamples _samples;                              // of its own pass
     std::unique_ptr<RenderPass> _ownPass;
     std::unique_ptr<PassPart> _ownPart;
     RenderPass *_pass;
@@ -31,6 +33,7 @@ adreno::Memory memoryOf(AdrenoBuffer *buffer, NSUInteger offset) {
 - (instancetype)initWithCommandBuffer:(AdrenoCommandBuffer *)commandBuffer descriptor:(MTLRenderPassDescriptor *)descriptor {
     if (!(self = [super initWithCommandBuffer:commandBuffer])) return nil;
     _recording = commandBuffer->_recording.get();
+    _samples = PassSamples(*_recording, descriptor);
     _ownPass = std::make_unique<RenderPass>();
     _ownPart = std::make_unique<PassPart>();
     NSString *problem = nil;
@@ -55,7 +58,9 @@ adreno::Memory memoryOf(AdrenoBuffer *buffer, NSUInteger offset) {
     _draws.reset();
     if (_ownPass) {
         PassPart *parts[] = {_part};
+        _samples.start(*_recording);
         _pass->record(*_recording, parts);
+        _samples.end(*_recording);
         _ownPart.reset();
         _ownPass.reset();                              // which holds the attachments
     }

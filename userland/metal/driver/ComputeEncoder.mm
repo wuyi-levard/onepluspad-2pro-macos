@@ -11,13 +11,16 @@
 @implementation AdrenoComputeEncoder {
     Recording *_recording;
     MTLDispatchType _type;
+    PassSamples _samples;
     Copies _copies;                                    // up to date
     std::unique_ptr<Dispatches> _dispatches;
 }
 
-- (instancetype)initWithCommandBuffer:(AdrenoCommandBuffer *)commandBuffer dispatchType:(MTLDispatchType)type {
+- (instancetype)initWithCommandBuffer:(AdrenoCommandBuffer *)commandBuffer dispatchType:(MTLDispatchType)type samples:(PassSamples)samples {
     if (!(self = [super initWithCommandBuffer:commandBuffer])) return nil;
     _recording = commandBuffer->_recording.get();
+    _samples = std::move(samples);
+    _samples.start(*_recording);
     _type = type;
     _dispatches = std::make_unique<Dispatches>(*_recording, _copies, type == MTLDispatchTypeSerial);
     _recording->hazards.beginEncoder();
@@ -26,6 +29,7 @@
 
 - (void)endEncoding {
     _copies.writeBack(*_recording);
+    _samples.end(*_recording);
     [super endEncoding];
 }
 

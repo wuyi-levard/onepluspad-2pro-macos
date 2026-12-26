@@ -29,6 +29,92 @@ id<MTLSamplerState> linearSampler() {
     return [device newSamplerStateWithDescriptor:descriptor];
 }
 
+// The device's timestamps, or the end of the case.
+id<MTLCounterSampleBuffer> samples(NSUInteger count, MTLStorageMode mode = MTLStorageModeShared) {
+    id<MTLCounterSet> timestamps;
+    for (id<MTLCounterSet> set in device.counterSets)
+        if ([set.name isEqualToString:MTLCommonCounterSetTimestamp]) timestamps = set;
+    bool atStages = [device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary];
+    if (!timestamps || !atStages) {
+        require(!atStages || timestamps, @"samples at stages are supported, but there is no timestamp set");
+        refused(@"supportsCounterSampling: is NO at stage boundaries");
+    }
+    MTLCounterSampleBufferDescriptor *descriptor = [MTLCounterSampleBufferDescriptor new];
+    descriptor.counterSet = timestamps;
+    descriptor.sampleCount = count;
+    descriptor.storageMode = mode;
+    NSError *error;
+    id<MTLCounterSampleBuffer> made = [device newCounterSampleBufferWithDescriptor:descriptor error:&error];
+    require(made && made.sampleCount == count, @"no buffer of %lu samples: %@", count, error.localizedDescription);
+    return made;
+}
+std::vector<uint64_t> timesIn(id<MTLCounterSampleBuffer> samples) {
+    NSData *resolved = [samples resolveCounterRange:NSMakeRange(0, samples.sampleCount)];
+    require(resolved.length == samples.sampleCount * 8, @"%lu samples are %lu bytes", samples.sampleCount, resolved.length);
+    const uint64_t *first = static_cast<const uint64_t *>(resolved.bytes);
+    return {first, first + samples.sampleCount};
+}
+
+MTLBlitPassDescriptor *sampledBlit(id<MTLCounterSampleBuffer> samples, NSUInteger start, NSUInteger end) {
+    MTLBlitPassDescriptor *pass = [MTLBlitPassDescriptor blitPassDescriptor];
+    pass.sampleBufferAttachments[0].sampleBuffer = samples;
+    pass.sampleBufferAttachments[0].startOfEncoderSampleIndex = start;
+    pass.sampleBufferAttachments[0].endOfEncoderSampleIndex = end;
+    return pass;
+}
+MTLComputePassDescriptor *sampledCompute(id<MTLCounterSampleBuffer> samples, NSUInteger start, NSUInteger end) {
+    MTLComputePassDescriptor *pass = [MTLComputePassDescriptor computePassDescriptor];
+    pass.sampleBufferAttachments[0].sampleBuffer = samples;
+    pass.sampleBufferAttachments[0].startOfEncoderSampleIndex = start;
+    pass.sampleBufferAttachments[0].endOfEncoderSampleIndex = end;
+    return pass;
+}
+void fillIn(id<MTLCommandBuffer> commands, MTLBlitPassDescriptor *pass) {
+    id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoderWithDescriptor:pass];
+    [encoder fillBuffer:buffer(1 << 20) range:NSMakeRange(0, 1 << 20) value:1];
+    [encoder endEncoding];
+}
+
+// Work whose length ROUNDS decides, in a compute pass.
+void work(id<MTLCommandBuffer> commands, MTLComputePassDescriptor *pass, uint32_t rounds) {
+    static id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(device uint *words [[buffer(0)]], constant uint &rounds [[buffer(1)]], uint at [[thread_position_in_grid]]) {
+    uint value = at;
+    for (uint i = 0; i < rounds; i++) value = value * 1664525 + 1013904223;
+    words[at] = value;
+}
+)metal");
+    static id<MTLBuffer> words = buffer(4096 * 4);
+    id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDescriptor:pass];
+    [encoder setComputePipelineState:state];
+    [encoder setBuffer:words offset:0 atIndex:0];
+    [encoder setBytes:&rounds length:4 atIndex:1];
+    [encoder dispatchThreads:MTLSizeMake(4096, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+    [encoder endEncoding];
+}
+
+// Makes ENCODE's work longer until the command buffer runs for 20 ms by its own times, and returns the seconds and the rounds that took.
+struct Length {
+    double seconds;
+    uint32_t rounds;
+};
+Length longEnough(void (^encode)(id<MTLCommandBuffer>, uint32_t rounds)) {
+    for (uint32_t rounds = 1 << 8; rounds < 1u << 28; rounds *= 2) {
+        id<MTLCommandBuffer> commands = [queue commandBuffer];
+        encode(commands, rounds);
+        finish(commands);
+        const double busy = commands.GPUEndTime - commands.GPUStartTime;
+        if (busy > 0.02) return {busy, rounds};
+    }
+    fail(@"the GPU takes no time");
+}
+
+void expectAsLong(id<MTLCounterSampleBuffer> samples, NSUInteger start, NSUInteger end, double busy, NSString *what) {
+    const std::vector<uint64_t> times = timesIn(samples);
+    const double sampled = double(times[end] - times[start]) / 1e9;
+    expect(fabs(sampled - busy) < 0.05 * busy, @"%@: %g ms by the samples, %g ms by the command buffer", what, sampled * 1e3, busy * 1e3);
+}
+
 }  // namespace
 
 CASE("capability.families") {
@@ -151,37 +237,159 @@ fragment float4 f(In in [[stage_in]]) { return float4(in.place.interpolate_at_ce
 
 CASE("capability.counters") {
     // Either the device has timestamps and they run forwards, or it says it has none.
+    id<MTLCounterSampleBuffer> taken = samples(4);
+    submit(^(id<MTLCommandBuffer> commands) {
+        for (NSUInteger i = 0; i < 2; i++) fillIn(commands, sampledBlit(taken, i * 2, i * 2 + 1));
+    });
+    const std::vector<uint64_t> times = timesIn(taken);
+    expect(times[0] != MTLCounterErrorValue, @"sample 0 was not taken");
+    for (int i = 1; i < 4; i++)
+        expect(times[i] != MTLCounterErrorValue && (times[i] > times[i - 1] || (i == 2 && times[i] == times[1])),
+               @"sample %d is at %llu, before %llu", i, times[i], times[i - 1]);
+}
+
+CASE("capability.counters-are-nanoseconds") {
+    // A pass alone in its command buffer takes as long by its samples as by the command buffer's times.
+    id<MTLCounterSampleBuffer> taken = samples(4);
+    const Length computed = longEnough(^(id<MTLCommandBuffer> commands, uint32_t rounds) { work(commands, sampledCompute(taken, 0, 1), rounds); });
+    expectAsLong(taken, 0, 1, computed.seconds, @"a compute pass");
+
+    // Where the GPU draws it in tiles, each would take the samples again if they were a part of what it draws.
+    id<MTLRenderPipelineState> state = pipeline(@R"metal(
+vertex float4 v(uint id [[vertex_id]]) { return cover(id, 0); }
+fragment float4 f(float4 at [[position]], constant uint &rounds [[buffer(0)]]) {
+    uint value = uint(at.x);
+    for (uint i = 0; i < rounds; i++) value = value * 1664525 + 1013904223;
+    return float4(value & 255);
+}
+)metal");
+    id<MTLTexture> image = target(2048, 2048);
+    MTLRenderPassDescriptor *pass = passTo(image);
+    pass.sampleBufferAttachments[0].sampleBuffer = taken;
+    pass.sampleBufferAttachments[0].startOfVertexSampleIndex = 0;
+    pass.sampleBufferAttachments[0].endOfVertexSampleIndex = 1;
+    pass.sampleBufferAttachments[0].startOfFragmentSampleIndex = 2;
+    pass.sampleBufferAttachments[0].endOfFragmentSampleIndex = 3;
+    void (^draw)(id<MTLRenderCommandEncoder>, uint32_t) = ^(id<MTLRenderCommandEncoder> encoder, uint32_t rounds) {
+        [encoder setRenderPipelineState:state];
+        [encoder setFragmentBytes:&rounds length:4 atIndex:0];
+        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+        [encoder endEncoding];
+    };
+    auto checkRenderTimes = [&](double busy, NSString *what) {
+        const std::vector<uint64_t> times = timesIn(taken);
+        for (int i = 0; i < 4; i++) expect(times[i] != MTLCounterErrorValue, @"%@: sample %d was not taken", what, i);
+        expect(times[0] <= times[1] && times[2] <= times[3], @"%@: stages ran backwards (%llu..%llu, %llu..%llu)", what, times[0], times[1],
+               times[2], times[3]);
+        expectAsLong(taken, 2, 3, busy, [what stringByAppendingString:@" (fragment)"]);
+        expectAsLong(taken, 0, 3, busy, what);
+    };
+    const double drawn = longEnough(^(id<MTLCommandBuffer> commands, uint32_t rounds) {
+        draw([commands renderCommandEncoderWithDescriptor:pass], rounds);
+    }).seconds;
+    checkRenderTimes(drawn, @"a render pass");
+    const double together = longEnough(^(id<MTLCommandBuffer> commands, uint32_t rounds) {
+        id<MTLParallelRenderCommandEncoder> parallel = [commands parallelRenderCommandEncoderWithDescriptor:pass];
+        draw([parallel renderCommandEncoder], rounds);
+        [parallel endEncoding];
+    }).seconds;
+    checkRenderTimes(together, @"a parallel render pass");
+
+    // The time of a pass is not that of the work before it, which nobody sampled.
+    submit(^(id<MTLCommandBuffer> commands) {
+        work(commands, [MTLComputePassDescriptor computePassDescriptor], computed.rounds);
+        work(commands, sampledCompute(taken, 0, 1), computed.rounds / 16);
+    });
+    const std::vector<uint64_t> times = timesIn(taken);
+    const double sixteenth = double(times[1] - times[0]) / 1e9;
+    expect(sixteenth < computed.seconds / 4, @"a sixteenth of %g ms of work takes %g ms after the whole", computed.seconds * 1e3, sixteenth * 1e3);
+}
+
+CASE("capability.counters-resolved-by-the-gpu") {
+    id<MTLCounterSampleBuffer> taken = samples(4);
+    id<MTLBuffer> out = buffer(48), copied = buffer(48);
+    submit(^(id<MTLCommandBuffer> commands) {
+        MTLBlitPassDescriptor *pass = sampledBlit(taken, 0, 2);
+        id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoderWithDescriptor:pass];
+        pass.sampleBufferAttachments[0].endOfEncoderSampleIndex = 1;       // too late for this encoder
+        [encoder fillBuffer:out range:NSMakeRange(0, 48) value:7];
+        [encoder endEncoding];
+        fillIn(commands, sampledBlit(taken, MTLCounterDontSample, 3));
+        encoder = [commands blitCommandEncoder];
+        [encoder resolveCounters:taken inRange:NSMakeRange(0, 4) destinationBuffer:out destinationOffset:4];
+        [encoder resolveCounters:taken inRange:NSMakeRange(4, 0) destinationBuffer:out destinationOffset:4];
+        [encoder copyFromBuffer:out sourceOffset:0 toBuffer:copied destinationOffset:0 size:48];
+        [encoder endEncoding];
+    });
+    NSData *empty = [taken resolveCounterRange:NSMakeRange(4, 0)];
+    expect(empty && !empty.length, @"an empty range resolves to %lu bytes", empty.length);
+    const std::vector<uint64_t> times = timesIn(taken);
+    expect(times[0] < times[2] && times[2] < times[3] && times[3] != MTLCounterErrorValue, @"the samples are %llu, %llu and %llu", times[0], times[2],
+           times[3]);
+    expect(times[1] == MTLCounterErrorValue, @"a sample nobody took is %llu", times[1]);
+    for (id<MTLBuffer> each : {out, copied}) {
+        const char *bytes = contents<char>(each);
+        expect(!memcmp(bytes + 4, times.data(), 32), @"%@ has other times than the CPU gets", each == out ? @"the GPU" : @"a copy");
+        expect(bytes[3] == 7 && bytes[36] == 7, @"%@ is written outside of them", each == out ? @"the buffer" : @"the copy");
+    }
+
+    id<MTLCounterSampleBuffer> hidden = samples(3, MTLStorageModePrivate);
+    expect(![hidden resolveCounterRange:NSMakeRange(0, 3)], @"the CPU resolves a private sample buffer");
+    id<MTLBuffer> privateOut = buffer(24);
+    submit(^(id<MTLCommandBuffer> commands) {
+        fillIn(commands, sampledBlit(hidden, 0, 2));
+        id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoder];
+        [encoder resolveCounters:hidden inRange:NSMakeRange(0, 3) destinationBuffer:privateOut destinationOffset:0];
+        [encoder endEncoding];
+    });
+    const uint64_t *hiddenTimes = contents<uint64_t>(privateOut);
+    expect(hiddenTimes[0] < hiddenTimes[2] && hiddenTimes[2] != MTLCounterErrorValue && hiddenTimes[1] == MTLCounterErrorValue,
+           @"private samples are %llu, %llu and %llu", hiddenTimes[0], hiddenTimes[1], hiddenTimes[2]);
+}
+
+CASE("capability.counters-out-of-range") {
+    id<MTLCounterSampleBuffer> taken = samples(4);
     id<MTLCounterSet> timestamps;
     for (id<MTLCounterSet> set in device.counterSets)
         if ([set.name isEqualToString:MTLCommonCounterSetTimestamp]) timestamps = set;
-    bool atStages = [device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary];
-    if (!timestamps || !atStages) {
-        require(!atStages || timestamps, @"samples at stages are supported, but there is no timestamp set");
-        refused(@"supportsCounterSampling: is NO at stage boundaries");
-    }
-    MTLCounterSampleBufferDescriptor *descriptor = [MTLCounterSampleBufferDescriptor new];
-    descriptor.counterSet = timestamps;
-    descriptor.sampleCount = 4;
-    descriptor.storageMode = MTLStorageModeShared;
-    NSError *error;
-    id<MTLCounterSampleBuffer> samples = [device newCounterSampleBufferWithDescriptor:descriptor error:&error];
-    require(samples, @"no sample buffer: %@", error.localizedDescription);
-    submit(^(id<MTLCommandBuffer> commands) {
-        for (NSUInteger i = 0; i < 2; i++) {
-            MTLBlitPassDescriptor *pass = [MTLBlitPassDescriptor blitPassDescriptor];
-            pass.sampleBufferAttachments[0].sampleBuffer = samples;
-            pass.sampleBufferAttachments[0].startOfEncoderSampleIndex = i * 2;
-            pass.sampleBufferAttachments[0].endOfEncoderSampleIndex = i * 2 + 1;
-            id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoderWithDescriptor:pass];
-            [encoder fillBuffer:buffer(1 << 20) range:NSMakeRange(0, 1 << 20) value:1];
-            [encoder endEncoding];
-        }
+    auto expectBadDescriptor = [&](NSString *what, void (^configure)(MTLCounterSampleBufferDescriptor *)) {
+        MTLCounterSampleBufferDescriptor *descriptor = [MTLCounterSampleBufferDescriptor new];
+        descriptor.counterSet = timestamps;
+        descriptor.sampleCount = 4;
+        descriptor.storageMode = MTLStorageModeShared;
+        configure(descriptor);
+        NSError *error = nil;
+        expect(![device newCounterSampleBufferWithDescriptor:descriptor error:&error] && [error.domain isEqualToString:MTLCounterErrorDomain],
+               @"%@ was accepted (%@)", what, error);
+    };
+    expectBadDescriptor(@"zero samples", ^(MTLCounterSampleBufferDescriptor *d) { d.sampleCount = 0; });
+    expectBadDescriptor(@"no counter set", ^(MTLCounterSampleBufferDescriptor *d) { d.counterSet = nil; });
+    expectBadDescriptor(@"a managed sample buffer", ^(MTLCounterSampleBufferDescriptor *d) { d.storageMode = MTLStorageModeManaged; });
+    expectBadDescriptor(@"a wrapping sample count", ^(MTLCounterSampleBufferDescriptor *d) { d.sampleCount = (NSUInteger(1) << 61) + 1; });
+
+    expect(![taken resolveCounterRange:NSMakeRange(2, 3)], @"the CPU gets samples beyond the end");
+    void (^expectError)(NSString *, void (^)(id<MTLCommandBuffer>)) = ^(NSString *what, void (^encode)(id<MTLCommandBuffer>)) {
+        id<MTLCommandBuffer> commands = [queue commandBuffer];
+        encode(commands);
+        [commands commit];
+        [commands waitUntilCompleted];
+        expect(commands.status == MTLCommandBufferStatusError && commands.error.localizedDescription.length, @"%@ is no error", what);
+    };
+    expectError(@"a sample beyond the end", ^(id<MTLCommandBuffer> commands) { fillIn(commands, sampledBlit(taken, 0, 4)); });
+    void (^resolve)(id<MTLCommandBuffer>, NSRange, NSUInteger) = ^(id<MTLCommandBuffer> commands, NSRange range, NSUInteger offset) {
+        id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoder];
+        [encoder resolveCounters:taken inRange:range destinationBuffer:buffer(32) destinationOffset:offset];
+        [encoder endEncoding];
+    };
+    expectError(@"resolving beyond the samples", ^(id<MTLCommandBuffer> commands) { resolve(commands, NSMakeRange(1, 4), 0); });
+    expectError(@"resolving beyond the buffer", ^(id<MTLCommandBuffer> commands) { resolve(commands, NSMakeRange(0, 4), 4); });
+    expectError(@"resolving at an unaligned offset", ^(id<MTLCommandBuffer> commands) { resolve(commands, NSMakeRange(0, 1), 2); });
+    if ([device supportsCounterSampling:MTLCounterSamplingPointAtBlitBoundary]) return;
+    expectError(@"supportsCounterSampling: is NO between copies, which", ^(id<MTLCommandBuffer> commands) {
+        id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoder];
+        [encoder sampleCountersInBuffer:taken atSampleIndex:0 withBarrier:YES];
+        [encoder endEncoding];
     });
-    NSData *resolved = [samples resolveCounterRange:NSMakeRange(0, 4)];
-    auto *times = static_cast<const MTLCounterResultTimestamp *>(resolved.bytes);
-    for (int i = 1; i < 4; i++)
-        expect(times[i].timestamp > times[i - 1].timestamp || (i == 2 && times[i].timestamp == times[1].timestamp),
-               @"sample %d is at %llu, before %llu", i, times[i].timestamp, times[i - 1].timestamp);
 }
 
 CASE("capability.rate-maps") {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // What the device says it can do. The base class answers a query from the limits and the families below, as it does for Apple's own
 // GPUs; the methods here are the answers in which this GPU or this driver differs.
+#import "CounterSamples.h"
 #import "Texture.h"
 
 #include <algorithm>
@@ -80,7 +81,9 @@ MTLDeviceLimits limitsFor(const adreno::Device *gpu) {
 - (BOOL)supportsVertexAmplificationCount:(NSUInteger)count { return count == 1; }
 - (BOOL)supportsVertexAmplification { return NO; }
 - (BOOL)supportsRasterizationRateMapWithLayerCount:(NSUInteger)count { return NO; }
-- (BOOL)supportsCounterSampling:(MTLCounterSamplingPoint)point { return NO; }
+// Between draws, dispatches or copies the GPU would have to wait for each before the next.
+- (BOOL)supportsCounterSampling:(MTLCounterSamplingPoint)point { return point == MTLCounterSamplingPointAtStageBoundary; }
+- (NSArray<id<MTLCounterSet>> *)counterSets { return counterSets(); }
 - (BOOL)isDepth24Stencil8PixelFormatSupported { return NO; }
 - (BOOL)areProgrammableSamplePositionsSupported { return NO; }
 

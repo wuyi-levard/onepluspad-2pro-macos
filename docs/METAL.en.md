@@ -232,7 +232,7 @@ Each route has its strengths. An own command stream uses less CPU when recording
 
 ## Not supported
 
-- Ray tracing, mesh shaders, tile shaders, sparse resources, function pointers, dynamic libraries, rasterization rate maps, vertex amplification and GPU counter sampling, and the tensors and texture view pools of Metal 4. The queries for them answer no, and applications and the system's own components take other paths;
+- Ray tracing, mesh shaders, tile shaders, sparse resources, function pointers, dynamic libraries, rasterization rate maps, vertex amplification and GPU counter sampling other than timestamps where a pass begins and ends, and the tensors and texture view pools of Metal 4. The queries for them answer no, and applications and the system's own components take other paths;
 - imageblocks beyond programmable blending, raster order groups outside the framebuffer, and tessellation whose arguments the GPU writes;
 - an `fma()` that rounds once: this GPU rounds a multiplication and its addition separately, also in `a * b + c` of halves, so the last place may differ from an Apple GPU's;
 - draws in an indirect command buffer that are tessellated or set a stride, and compute commands that a shader writes.

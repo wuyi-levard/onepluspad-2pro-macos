@@ -2,6 +2,7 @@
 #import "Device.h"
 #import "ArgumentBuffer.h"
 #import "Buffer.h"
+#import "CounterSamples.h"
 #import "Events.h"
 #import "GLDrawable.h"
 #import "Heap.h"
@@ -305,6 +306,18 @@ void startThread(const char *name, std::function<void()> run) {
     const uint64_t now = mach_absolute_time();
     *cpu = now * base.numer / base.denom;              // in nanoseconds
     *gpu = adreno::gpuTime(_gpu, now);
+}
+
+- (id<MTLCounterSampleBuffer>)newCounterSampleBufferWithDescriptor:(MTLCounterSampleBufferDescriptor *)descriptor error:(NSError **)error {
+    const bool valid = descriptor.sampleCount && [descriptor.counterSet.name isEqualToString:MTLCommonCounterSetTimestamp] &&
+                       (descriptor.storageMode == MTLStorageModeShared || descriptor.storageMode == MTLStorageModePrivate);
+    AdrenoCounterSampleBuffer *samples = valid ? [[AdrenoCounterSampleBuffer alloc] initWithDevice:self descriptor:descriptor] : nil;
+    if (!samples && error)
+        *error = [NSError errorWithDomain:MTLCounterErrorDomain
+                                     code:valid ? MTLCounterSampleBufferErrorOutOfMemory : MTLCounterSampleBufferErrorInvalid
+                                 userInfo:@{NSLocalizedDescriptionKey: valid ? @"out of memory for the samples"
+                                                                             : @"not a shared or private buffer of timestamps"}];
+    return samples;
 }
 
 - (id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor:(MTLIndirectCommandBufferDescriptor *)descriptor

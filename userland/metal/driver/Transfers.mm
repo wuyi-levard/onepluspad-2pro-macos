@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #import "Transfers.h"
+#import "CounterSamples.h"
 #import "IndirectCommands.h"
 
 #include <algorithm>
@@ -201,5 +202,18 @@ bool Transfers::copy(AdrenoIndirectCommands *source, NSRange range, AdrenoIndire
         .bytesPerRowFrom = layout.stride,
         .bytesPerRowTo = layout.stride,
     }, shader::DrawCommands::drawWords + (layout.draw - copied) / 4, range.length, source, destination);
+    return true;
+}
+
+// ---- counters
+
+bool Transfers::resolve(AdrenoCounterSampleBuffer *samples, NSRange range, AdrenoBuffer *destination, NSUInteger offset) {
+    if (!samples || !destination || ![samples->_heap has:range] || offset % _recording.device.limits->minConstantBufferAlignmentBytes) return false;
+    if (offset > destination->_length || range.length > (destination->_length - offset) / sizeof(MTLCounterResultTimestamp)) return false;
+    if (!range.length) return true;
+    if (_serial) _recording.hazards.beginScope();
+    _recording.upkeep.retain(destination);
+    _recording.hazards.access(destination->_memory, 0, bit(UnitCompute));
+    [samples->_heap resolve:range to:destination->_address + offset in:_recording];
     return true;
 }
