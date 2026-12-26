@@ -164,6 +164,7 @@ template <class T, access a = access::sample> struct texture2d : image {
 template <class T, access a = access::sample> struct texture2d_array : image {
     vec<T, 4> read(uint2, uint, uint = 0) const requires readable<a>;
     void write(vec<T, 4>, uint2, uint, uint = 0) const requires writable<a>;
+    template <lookup_option... O> vec<T, 4> sample(sampler, float2, uint, O...) const requires(a == access::sample);
 };
 template <class T, access a = access::sample> struct texture3d : image {
     vec<T, 4> read(uint3, uint = 0) const requires readable<a>;
